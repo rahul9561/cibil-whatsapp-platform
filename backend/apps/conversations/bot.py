@@ -329,10 +329,23 @@ class Bot:
                 return self.say(getattr(self.t, prompt), *buttons)
         return None
 
+    def missing_fields(self) -> list[str]:
+        """Required fields the customer record doesn't have yet (e.g. date of birth after prefill)."""
+        return [
+            name
+            for name, _, _ in self.FIELD_STEPS
+            if name in self.needed and not getattr(self.customer, name)
+        ]
+
     def ask_next_after(self, field: str | None):
-        """Ask the next required field after `field` (None = from the start), else confirm."""
+        """Ask the next required field after `field` (None = from the start), else confirm.
+
+        While filling the gaps left by prefill (`fill_missing`), fields the customer already has are
+        skipped."""
         names = [name for name, _, _ in self.FIELD_STEPS if name in self.needed]
         later = names[names.index(field) + 1 :] if field in names else names
+        if self.conv.context.get("fill_missing"):
+            later = [name for name in later if not getattr(self.customer, name)]
         if later:
             return self._ask(later[0])
         return self.prompt_confirm()
@@ -570,6 +583,14 @@ class Bot:
             if pending:
                 self.apply_pending(pending)  # only now do looked-up details enter the customer record
                 clear_pending(self.customer)
+            missing = self.missing_fields()
+            if missing:
+                # Prefill doesn't cover every field some providers need (e.g. date of birth): ask only those,
+                # then show the full details once more for confirmation.
+                self.conv.context = {**self.conv.context, "fill_missing": True}
+                return self._ask(missing[0])
+            if self.conv.context.get("fill_missing"):
+                self.conv.context = {k: v for k, v in self.conv.context.items() if k != "fill_missing"}
             if consented and not self.provider.requires_otp:
                 return self.start_direct_fetch(req, self.t.FETCHING_DIRECT)
             self.conv.context = {**self.conv.context, "details_confirmed": True}
