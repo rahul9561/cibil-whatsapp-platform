@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from apps.audit import service as audit
 from apps.core.api import CapabilityMixin, Conflict, agent_scope
+from apps.customers.pii import CustomerPhoneField, PiiAuditMixin
 from apps.payments.models import PaymentLink, PaymentLinkStatus
 from apps.payments.services import PaymentService
 
@@ -35,7 +36,7 @@ class PaymentLinkBriefSerializer(serializers.ModelSerializer):
 
 
 class ReportRequestSerializer(serializers.ModelSerializer):
-    customer_phone = serializers.CharField(source="customer.masked_phone")
+    customer_phone = CustomerPhoneField(source="customer")
     payment_status = serializers.SerializerMethodField()
     followup = serializers.SerializerMethodField()
     has_document = serializers.SerializerMethodField()
@@ -125,8 +126,14 @@ class ReportRequestFilter(django_filters.FilterSet):
 
 
 class ReportRequestViewSet(
-    CapabilityMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
+    PiiAuditMixin,
+    CapabilityMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
 ):
+    pii_view = "report_requests"
+    pii_customer_key = "customer"
     filterset_class = ReportRequestFilter
     ordering_fields = ["created_at", "status_changed_at", "price_paise"]
     ordering = ["-created_at"]

@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from apps.accounts.models import Role
 from apps.audit import service as audit
 from apps.core.api import CapabilityMixin, Conflict, agent_scope
+from apps.customers.pii import CustomerPhoneField, PiiAuditMixin
 
 from .models import (
     OPEN_FOLLOWUP_STATUSES,
@@ -62,7 +63,8 @@ class ReminderSerializer(serializers.ModelSerializer):
 
 class FollowUpSerializer(serializers.ModelSerializer):
     report_ref = serializers.CharField(source="report_request.public_ref", read_only=True)
-    customer_phone = serializers.CharField(source="report_request.customer.masked_phone", read_only=True)
+    customer = serializers.UUIDField(source="report_request.customer_id", read_only=True)
+    customer_phone = CustomerPhoneField(source="report_request.customer")
     amount_paise = serializers.IntegerField(source="report_request.price_paise", read_only=True)
     assigned_to_email = serializers.EmailField(source="assigned_to.email", read_only=True, default=None)
     last_note_at = serializers.DateTimeField(read_only=True)
@@ -73,6 +75,7 @@ class FollowUpSerializer(serializers.ModelSerializer):
             "id",
             "report_request",
             "report_ref",
+            "customer",
             "customer_phone",
             "amount_paise",
             "status",
@@ -140,6 +143,7 @@ class FollowUpFilter(django_filters.FilterSet):
 
 
 class FollowUpViewSet(
+    PiiAuditMixin,
     CapabilityMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
@@ -147,6 +151,8 @@ class FollowUpViewSet(
     viewsets.GenericViewSet,
 ):
     serializer_class = FollowUpSerializer
+    pii_view = "follow_ups"
+    pii_customer_key = "customer"
     filterset_class = FollowUpFilter
     ordering_fields = ["created_at", "next_reminder_at", "priority", "escalation_level"]
     ordering = ["-priority", "next_reminder_at"]

@@ -10,7 +10,6 @@ from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
-from apps.accounts.capabilities import role_has
 from apps.audit import service as audit
 from apps.core.api import CapabilityMixin, Conflict, agent_scope
 from apps.core.masking import mask_email
@@ -21,6 +20,7 @@ from apps.payments.services import PaymentService
 from apps.reports.models import ReportRequest, ReportStatus
 
 from .models import Customer
+from .pii import PiiAuditMixin
 
 REVEALABLE = {
     "phone": "wa_id",
@@ -133,9 +133,15 @@ class CustomerFilter(django_filters.FilterSet):
 
 
 class CustomerViewSet(
-    CapabilityMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
+    PiiAuditMixin,
+    CapabilityMixin,
+    mixins.ListModelMixin,
+    mixins.RetrieveModelMixin,
+    viewsets.GenericViewSet,
 ):
     serializer_class = CustomerSerializer
+    pii_view = "customers"
+    pii_customer_key = "id"
     filterset_class = CustomerFilter
     ordering_fields = ["created_at"]
     ordering = ["-created_at"]
@@ -151,33 +157,6 @@ class CustomerViewSet(
         return agent_scope(
             Customer.objects.all(), self.request.user, "report_requests__followup__assigned_to"
         )
-
-    def _unmasked(self) -> bool:
-        user = self.request.user
-        return bool(getattr(user, "is_authenticated", False)) and role_has(user.role, "customer.reveal_pii")
-
-    def get_serializer_context(self):
-        return {**super().get_serializer_context(), "unmasked": self._unmasked()}
-
-    def list(self, request, *args, **kwargs):
-        response = super().list(request, *args, **kwargs)
-        if self._unmasked():
-            rows = response.data.get("results", []) if isinstance(response.data, dict) else response.data
-            ids = [str(row["id"]) for row in rows]
-            if ids:
-                audit.record(
-                    "customer.pii_viewed",
-                    request=request,
-                    object_type="customers.customer",
-                    changes={"view": "list", "customer_ids": ids},
-                )
-        return response
-
-    def retrieve(self, request, *args, **kwargs):
-        customer = self.get_object()
-        if self._unmasked():
-            audit.record("customer.pii_viewed", request=request, obj=customer, changes={"view": "detail"})
-        return Response(self.get_serializer(customer).data)
 
     @extend_schema(request=RevealSerializer, responses=dict)
     @action(detail=True, methods=["post"])

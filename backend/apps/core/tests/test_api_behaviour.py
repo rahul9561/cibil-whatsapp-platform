@@ -50,10 +50,35 @@ def test_admins_see_full_customer_details_and_every_view_is_audited(role):
     detail = client.get(f"/api/v1/customers/{req.customer_id}").json()
     assert detail["pan"] == "ABCDE1234F"
     entries = list(AuditLog.objects.filter(action="customer.pii_viewed").order_by("id"))
-    assert [e.changes["view"] for e in entries] == ["list", "detail"]
+    assert [e.changes["view"] for e in entries] == ["customers_list", "customers_detail"]
     assert entries[0].changes["customer_ids"] == [str(req.customer_id)]
     assert entries[1].object_id == str(req.customer_id)
     assert all(e.actor_id == user.pk for e in entries)
+
+
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN, Role.FINANCE])
+def test_report_and_followup_phone_is_full_only_for_admins_and_audited(role):
+    req = make_request(generated=True, wa_id="919876543210")
+    client, _ = client_for(role)
+    full = role in (Role.SUPER_ADMIN, Role.ADMIN)
+    expected = "919876543210" if full else "+91 98******10"
+    report_row = results(client.get("/api/v1/report-requests"))[0]
+    report = client.get(f"/api/v1/report-requests/{req.pk}").json()
+    assert report_row["customer_phone"] == report["customer_phone"] == expected
+    if role != Role.FINANCE:  # finance has no follow-up access
+        followup_row = results(client.get("/api/v1/follow-ups?open="))[0]
+        assert followup_row["customer_phone"] == expected
+        assert followup_row["customer"] == str(req.customer_id)
+    views = [
+        c["view"]
+        for c in AuditLog.objects.filter(action="customer.pii_viewed")
+        .order_by("id")
+        .values_list("changes", flat=True)
+    ]
+    if full:
+        assert views == ["report_requests_list", "report_requests_detail", "follow_ups_list"]
+    else:
+        assert views == []
 
 
 def test_customer_reveal_is_audited():
