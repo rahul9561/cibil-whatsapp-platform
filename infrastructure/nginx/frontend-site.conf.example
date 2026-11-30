@@ -1,0 +1,60 @@
+# Admin dashboard on its own domain, on the VPS's host nginx (not the docker nginx).
+#
+# The SPA calls the API with relative URLs (/api/v1/...) and signs in with a session cookie, so the API must be
+# reachable on the SAME domain as the dashboard. This site serves the built SPA and forwards the API paths to the
+# Django container (published on 127.0.0.1:8100 by docker-compose.prod.yml).
+#
+# Install:
+#   1. Replace FRONTEND_DOMAIN below (3 places) with the dashboard's domain, e.g. admin.avmanagement.in.
+#   2. Build the SPA and copy it to /var/www/cibil-frontend (see docs/RUNBOOK.md or the commands below).
+#   3. sudo cp this file /etc/nginx/sites-available/cibil-frontend.conf
+#      sudo ln -s /etc/nginx/sites-available/cibil-frontend.conf /etc/nginx/sites-enabled/
+#      sudo certbot --nginx -d FRONTEND_DOMAIN          (adds the TLS certificate lines)
+#      sudo nginx -t && sudo systemctl reload nginx
+#   4. In .env.prod add the domain, then restart web:
+#        DJANGO_ALLOWED_HOSTS=apicibilwhatsapp.avmanagement.in,FRONTEND_DOMAIN
+#        DJANGO_CSRF_TRUSTED_ORIGINS=https://apicibilwhatsapp.avmanagement.in,https://FRONTEND_DOMAIN
+#
+# Build commands on the VPS (no Node needed on the host):
+#   cd /var/www/cibil-whatsapp-platform/frontend
+#   docker run --rm -v "$PWD":/app -w /app node:20-alpine sh -c "npm ci && npm run build"
+#   sudo mkdir -p /var/www/cibil-frontend && sudo rsync -a --delete dist/ /var/www/cibil-frontend/
+
+server {
+    listen 80;
+    listen [::]:80;
+    server_name FRONTEND_DOMAIN;
+
+    root /var/www/cibil-frontend;
+    index index.html;
+
+    client_max_body_size 1m;
+
+    add_header X-Content-Type-Options nosniff always;
+    add_header X-Frame-Options DENY always;
+    add_header Referrer-Policy same-origin always;
+
+    # API, Django admin and Django static files go to the backend container.
+    location ~ ^/(api|django-admin|static)/ {
+        proxy_pass http://127.0.0.1:8100;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        # Keep the dashboard's host so Django sees a same-origin request (cookies and CSRF just work).
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 60s;
+    }
+
+    # Hashed build assets: cache for a year.
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+    }
+
+    # Every other path is a page of the SPA.
+    location / {
+        try_files $uri /index.html;
+        add_header Cache-Control "no-cache" always;
+    }
+}
