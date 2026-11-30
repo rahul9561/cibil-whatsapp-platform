@@ -1,4 +1,8 @@
-"""Customer endpoints: masked by default, audited reveal, timeline, manual WhatsApp messages."""
+"""Customer endpoints: masked by default, audited reveal, timeline, manual WhatsApp messages.
+
+Roles with `customer.reveal_pii` (Super Admin, Admin) get full personal details in the list and detail views;
+every such response is written to the audit log. All other roles always get masked values.
+"""
 
 import django_filters
 from drf_spectacular.utils import extend_schema
@@ -6,6 +10,7 @@ from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from apps.accounts.capabilities import role_has
 from apps.audit import service as audit
 from apps.core.api import CapabilityMixin, Conflict, agent_scope
 from apps.core.masking import mask_email
@@ -28,10 +33,15 @@ REVEALABLE = {
 
 
 class CustomerSerializer(serializers.ModelSerializer):
-    phone = serializers.CharField(source="masked_phone")
-    name = serializers.CharField(source="masked_name")
-    pan = serializers.CharField(source="masked_pan")
+    """Masked unless the view passes `unmasked=True` in the context (roles allowed to see PII)."""
+
+    phone = serializers.SerializerMethodField()
+    name = serializers.SerializerMethodField()
+    pan = serializers.SerializerMethodField()
     email = serializers.SerializerMethodField()
+    dob = serializers.SerializerMethodField()
+    pincode = serializers.SerializerMethodField()
+    pii_unmasked = serializers.SerializerMethodField()
     open_request = serializers.SerializerMethodField()
 
     class Meta:
@@ -42,15 +52,40 @@ class CustomerSerializer(serializers.ModelSerializer):
             "name",
             "pan",
             "email",
+            "dob",
+            "pincode",
             "gender",
             "language",
             "created_at",
             "opted_out_at",
             "open_request",
+            "pii_unmasked",
         ]
 
+    @property
+    def _unmasked(self) -> bool:
+        return bool(self.context.get("unmasked"))
+
+    def get_pii_unmasked(self, obj) -> bool:
+        return self._unmasked
+
+    def get_phone(self, obj) -> str:
+        return obj.wa_id if self._unmasked else obj.masked_phone
+
+    def get_name(self, obj) -> str:
+        return obj.full_name if self._unmasked else obj.masked_name
+
+    def get_pan(self, obj) -> str:
+        return obj.pan if self._unmasked else obj.masked_pan
+
     def get_email(self, obj) -> str:
-        return mask_email(obj.email)
+        return obj.email if self._unmasked else mask_email(obj.email)
+
+    def get_dob(self, obj) -> str | None:
+        return (obj.dob or None) if self._unmasked else None
+
+    def get_pincode(self, obj) -> str | None:
+        return (obj.pincode or None) if self._unmasked else None
 
     def get_open_request(self, obj) -> str | None:
         req = ReportRequest.objects.filter(active_lock=obj.pk).only("public_ref").first()
@@ -116,6 +151,33 @@ class CustomerViewSet(
         return agent_scope(
             Customer.objects.all(), self.request.user, "report_requests__followup__assigned_to"
         )
+
+    def _unmasked(self) -> bool:
+        user = self.request.user
+        return bool(getattr(user, "is_authenticated", False)) and role_has(user.role, "customer.reveal_pii")
+
+    def get_serializer_context(self):
+        return {**super().get_serializer_context(), "unmasked": self._unmasked()}
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        if self._unmasked():
+            rows = response.data.get("results", []) if isinstance(response.data, dict) else response.data
+            ids = [str(row["id"]) for row in rows]
+            if ids:
+                audit.record(
+                    "customer.pii_viewed",
+                    request=request,
+                    object_type="customers.customer",
+                    changes={"view": "list", "customer_ids": ids},
+                )
+        return response
+
+    def retrieve(self, request, *args, **kwargs):
+        customer = self.get_object()
+        if self._unmasked():
+            audit.record("customer.pii_viewed", request=request, obj=customer, changes={"view": "detail"})
+        return Response(self.get_serializer(customer).data)
 
     @extend_schema(request=RevealSerializer, responses=dict)
     @action(detail=True, methods=["post"])

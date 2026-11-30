@@ -157,6 +157,30 @@ describe("refunds", () => {
 });
 
 describe("customers", () => {
+  it("shows full details without a reveal step when the API sends them unmasked", async () => {
+    mockApi({
+      "GET auth/me": session(),
+      "GET customers/c1": {
+        id: "c1",
+        phone: "919876543210",
+        name: "Rahul Sharma",
+        pan: "ABCDE1234F",
+        email: "rahul@example.com",
+        dob: "1990-01-31",
+        pincode: "110001",
+        gender: "",
+        created_at: null,
+        pii_unmasked: true,
+      },
+      "GET customers/c1/timeline": [],
+    });
+    renderApp("/customers/c1");
+    expect(await screen.findByRole("heading", { name: "Rahul Sharma" })).toBeInTheDocument();
+    expect(screen.getByText("ABCDE1234F")).toBeInTheDocument();
+    expect(screen.getByText("110001")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Reveal details…" })).not.toBeInTheDocument();
+  });
+
   it("requires a reason before revealing PII", async () => {
     const api = mockApi({
       "GET auth/me": session(),

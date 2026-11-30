@@ -55,17 +55,30 @@ export function Customers() {
   const [phone, setPhone] = useState("");
   const [pan, setPan] = useState("");
   const searching = Boolean(search.phone || search.pan);
+  const { can } = useAuth();
+  const fullAccess = can("customer.reveal_pii");
   return (
     <>
       <PageHeader
         title="Customers"
-        subtitle="Personal details are masked. Search needs the exact phone number or PAN."
+        subtitle={
+          fullAccess
+            ? "Full customer details. Search needs the exact phone number or PAN."
+            : "Personal details are masked. Search needs the exact phone number or PAN."
+        }
         icon={Users}
       />
-      <Hint id="customers" title="Privacy first">
-        Names, phone numbers and PANs are hidden by default. Open a customer and use “Reveal details” only
-        when you really need them — every reveal is recorded with your reason.
-      </Hint>
+      {fullAccess ? (
+        <Hint id="customers-full" title="You can see full details">
+          Your role shows complete names, mobile numbers and PANs. Every list and customer you open is
+          recorded in the audit log, so only look up customers you are working on.
+        </Hint>
+      ) : (
+        <Hint id="customers" title="Privacy first">
+          Names, phone numbers and PANs are hidden for your role. Ask an admin if you need a customer's full
+          details.
+        </Hint>
+      )}
       <Card flush>
         <form
           className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-4 sm:px-5"
@@ -130,7 +143,7 @@ export function Customers() {
               title: "Phone",
               render: (c) => (
                 <span className="flex items-center gap-2 font-medium text-slate-900">
-                  <Lock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />
+                  {!c.pii_unmasked && <Lock className="h-3.5 w-3.5 text-slate-400" aria-hidden="true" />}
                   {c.phone}
                 </span>
               ),
@@ -266,11 +279,12 @@ export function CustomerDetail() {
     <>
       <PageHeader
         back={{ to: "/customers", text: "All customers" }}
-        title={c.phone}
-        subtitle={`Customer since ${dateTime(c.created_at)}`}
+        title={c.pii_unmasked && c.name ? c.name : c.phone}
+        subtitle={`${c.pii_unmasked && c.name ? `${c.phone} · ` : ""}Customer since ${dateTime(c.created_at)}`}
         icon={UserRound}
         actions={
-          can("customer.reveal_pii") && (
+          can("customer.reveal_pii") &&
+          !c.pii_unmasked && (
             <Button
               variant="secondary"
               icon={Eye}
@@ -287,7 +301,11 @@ export function CustomerDetail() {
       <ErrorBox error={action.error} />
       <div className="grid gap-4 lg:grid-cols-3">
         <div className="space-y-4">
-          <Card title="Details" icon={IdCard} description="Masked for privacy">
+          <Card
+            title="Details"
+            icon={IdCard}
+            description={c.pii_unmasked ? "Full details · your views are logged" : "Masked for privacy"}
+          >
             <DetailList
               rows={[
                 ["Phone", c.phone],
@@ -299,6 +317,12 @@ export function CustomerDetail() {
                   </span>,
                 ],
                 ["Email", c.email || "—"],
+                ...(c.pii_unmasked
+                  ? [
+                      ["Date of birth", c.dob || "—"],
+                      ["Pincode", c.pincode || "—"],
+                    ]
+                  : []),
                 ["Gender", label(c.gender)],
                 ["Language", <Language key="l" code={c.language} />],
                 [

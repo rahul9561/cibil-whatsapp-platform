@@ -27,10 +27,40 @@ def results(resp):
 # --- customers -------------------------------------------------------------------------------------------
 
 
-def test_customer_list_is_masked_and_reveal_is_audited():
+@pytest.mark.parametrize("role", [Role.FINANCE, Role.AUDITOR])
+def test_customer_list_is_masked_for_roles_without_pii_access(role):
     req = make_request(generated=False, wa_id="919876543210")
+    client, _ = client_for(role)
+    listing = client.get("/api/v1/customers")
+    detail = client.get(f"/api/v1/customers/{req.customer_id}")
+    for text in (listing.content.decode(), detail.content.decode()):
+        assert "9876543210" not in text and "ABCDE1234F" not in text and "Rahul Sharma" not in text
+    row = results(listing)[0]
+    assert row["pii_unmasked"] is False and row["dob"] is None
+    assert not AuditLog.objects.filter(action="customer.pii_viewed").exists()
+
+
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN])
+def test_admins_see_full_customer_details_and_every_view_is_audited(role):
+    req = make_request(generated=False, wa_id="919876543210")
+    client, user = client_for(role)
+    row = results(client.get("/api/v1/customers"))[0]
+    assert row["phone"] == "919876543210" and row["pan"] == "ABCDE1234F" and row["name"] == "Rahul Sharma"
+    assert row["pii_unmasked"] is True
+    detail = client.get(f"/api/v1/customers/{req.customer_id}").json()
+    assert detail["pan"] == "ABCDE1234F"
+    entries = list(AuditLog.objects.filter(action="customer.pii_viewed").order_by("id"))
+    assert [e.changes["view"] for e in entries] == ["list", "detail"]
+    assert entries[0].changes["customer_ids"] == [str(req.customer_id)]
+    assert entries[1].object_id == str(req.customer_id)
+    assert all(e.actor_id == user.pk for e in entries)
+
+
+def test_customer_reveal_is_audited():
+    req = make_request(generated=False, wa_id="919876543210")
+    finance, _ = client_for(Role.FINANCE)
+    listing = finance.get("/api/v1/customers")
     admin, _ = client_for(Role.ADMIN)
-    listing = admin.get("/api/v1/customers")
     text = listing.content.decode()
     assert "9876543210" not in text and "ABCDE1234F" not in text and "Rahul Sharma" not in text
     row = results(listing)[0]
