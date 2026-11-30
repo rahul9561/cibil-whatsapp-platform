@@ -159,3 +159,11 @@ class MockDirectCreditReportProvider(MockCreditReportProvider):
         }
         self._put(session_ref, state)
         return self.fetch_report(session_ref)
+
+
+class MockCrifProvider(MockDirectCreditReportProvider):
+    """CRIF High Mark stand-in: no OTP, needs only the name (mobile comes from WhatsApp), no own prefill."""
+
+    name = "mock_crif"
+    required_fields = frozenset({"full_name"})
+    supports_prefill = False

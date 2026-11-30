@@ -130,6 +130,16 @@ SUREPASS_PDF_HOSTS = env.list("SUREPASS_PDF_HOSTS", default=["amazonaws.com"])
 # SmartAuth "bureau B" CIBIL report API (CREDIT_PROVIDER=smartauth): PDF made here by befisc_reportforge.
 BUREAU_B_BASE_URL = env("BUREAU_B_BASE_URL", default="")
 BUREAU_B_AUTHKEY = env("BUREAU_B_AUTHKEY", default="")
+# CRIF High Mark report via IDSPay (CRIF_PROVIDER=idspay). Empty = CRIF not offered; the bot then only does
+# CIBIL. PDF made here by crif-pdf-engine. Credentials only ever from the environment.
+CRIF_PROVIDER = env("CRIF_PROVIDER", default="")
+IDSPAY_BASE_URL = env("IDSPAY_BASE_URL", default="")
+IDSPAY_API_ID = env("IDSPAY_API_ID", default="")
+IDSPAY_API_KEY = env("IDSPAY_API_KEY", default="")
+IDSPAY_TOKEN_ID = env("IDSPAY_TOKEN_ID", default="")
+CRIF_NAME_LOOKUP = env.int("CRIF_NAME_LOOKUP", default=0)  # 0 or 1, passed through as name_lookup
+# CRIF price in paise; 0 = same as REPORT_PRICE_PAISE.
+CRIF_REPORT_PRICE_PAISE = env.int("CRIF_REPORT_PRICE_PAISE", default=0)
 
 # Razorpay (Phase 6). Test-mode keys start with rzp_test_. Secrets only ever come from the environment.
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
@@ -288,6 +298,8 @@ LOGGING = {
         "django.db.backends": {"level": "WARNING"},
         # Never log request bodies (webhooks carry PII/OTPs).
         "django.request": {"level": "WARNING"},
+        # crif-pdf-engine logs the customer's score and account counts at INFO: never in our logs.
+        "pdf_engine": {"level": "WARNING"},
     },
 }
 

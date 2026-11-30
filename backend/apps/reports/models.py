@@ -31,6 +31,11 @@ class ReportStatus(models.TextChoices):
     CANCELLED = "cancelled", "Cancelled"
 
 
+class ReportType(models.TextChoices):
+    CIBIL = "cibil", "CIBIL (TransUnion CIBIL)"
+    CRIF = "crif", "CRIF High Mark"
+
+
 class DeliveryStatus(models.TextChoices):
     NOT_DELIVERED = "not_delivered", "Not delivered"
     QUEUED = "queued", "Queued"
@@ -107,6 +112,8 @@ class ReportRequest(UUIDModel):
     otp_sent_at = models.DateTimeField(null=True, blank=True)
     otp_expires_at = models.DateTimeField(null=True, blank=True)
 
+    # Which bureau report the customer asked for; picks the provider (CREDIT_PROVIDER / CRIF_PROVIDER).
+    report_type = models.CharField(max_length=10, choices=ReportType.choices, default=ReportType.CIBIL)
     price_paise = models.PositiveIntegerField(help_text="Price snapshot at creation, in paise")
     currency = models.CharField(max_length=3, default="INR")
 

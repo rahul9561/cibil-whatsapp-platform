@@ -181,6 +181,9 @@ HINDI = {
     ),
     "BTN_RESET": ("reset", "शुरू से करें"),
     "BTN_START_AGAIN": ("hi", "फिर शुरू करें"),
+    "CHOOSE_REPORT": "आपको कौन-सी क्रेडिट रिपोर्ट चाहिए?\n\nCIBIL - TransUnion CIBIL से\nCRIF - CRIF High Mark से",
+    "BTN_CIBIL": ("cibil", "CIBIL रिपोर्ट"),
+    "BTN_CRIF": ("crif", "CRIF रिपोर्ट"),
 }
 
 PUNJABI = {
@@ -320,6 +323,9 @@ PUNJABI = {
     ),
     "BTN_RESET": ("reset", "ਮੁੜ ਸ਼ੁਰੂ ਕਰੋ"),
     "BTN_START_AGAIN": ("hi", "ਦੁਬਾਰਾ ਸ਼ੁਰੂ ਕਰੋ"),
+    "CHOOSE_REPORT": "ਤੁਹਾਨੂੰ ਕਿਹੜੀ ਕ੍ਰੈਡਿਟ ਰਿਪੋਰਟ ਚਾਹੀਦੀ ਹੈ?\n\nCIBIL - TransUnion CIBIL ਤੋਂ\nCRIF - CRIF High Mark ਤੋਂ",
+    "BTN_CIBIL": ("cibil", "CIBIL ਰਿਪੋਰਟ"),
+    "BTN_CRIF": ("crif", "CRIF ਰਿਪੋਰਟ"),
 }
 
 TELUGU = {
@@ -455,6 +461,9 @@ TELUGU = {
     ),
     "BTN_RESET": ("reset", "మొదటి నుండి"),
     "BTN_START_AGAIN": ("hi", "మళ్లీ ప్రారంభించు"),
+    "CHOOSE_REPORT": "మీకు ఏ క్రెడిట్ రిపోర్ట్ కావాలి?\n\nCIBIL - TransUnion CIBIL నుండి\nCRIF - CRIF High Mark నుండి",
+    "BTN_CIBIL": ("cibil", "CIBIL రిపోర్ట్"),
+    "BTN_CRIF": ("crif", "CRIF రిపోర్ట్"),
 }
 
 TAMIL = {
@@ -598,6 +607,9 @@ TAMIL = {
     ),
     "BTN_RESET": ("reset", "முதலிலிருந்து"),
     "BTN_START_AGAIN": ("hi", "மீண்டும் தொடங்கு"),
+    "CHOOSE_REPORT": "உங்களுக்கு எந்தக் கடன் அறிக்கை வேண்டும்?\n\nCIBIL - TransUnion CIBIL-இடமிருந்து\nCRIF - CRIF High Mark-இடமிருந்து",
+    "BTN_CIBIL": ("cibil", "CIBIL அறிக்கை"),
+    "BTN_CRIF": ("crif", "CRIF அறிக்கை"),
 }
 
 TRANSLATIONS: dict[str, dict] = {"en": {}, "hi": HINDI, "pa": PUNJABI, "te": TELUGU, "ta": TAMIL}

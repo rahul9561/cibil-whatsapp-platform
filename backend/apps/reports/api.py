@@ -50,6 +50,7 @@ class ReportRequestSerializer(serializers.ModelSerializer):
             "report_status",
             "delivery_status",
             "payment_status",
+            "report_type",
             "price_paise",
             "currency",
             "failure_code",

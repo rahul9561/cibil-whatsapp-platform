@@ -25,12 +25,19 @@ from apps.customers.models import ConsentRecord
 from apps.messaging.services import MessagingService
 from apps.payments.models import PaymentLinkStatus
 
-from .models import DeliveryStatus, InvalidTransition, ReportDocument, ReportRequest, ReportStatus
+from .models import DeliveryStatus, InvalidTransition, ReportDocument, ReportRequest, ReportStatus, ReportType
 from .providers import get_prefill_provider, get_provider
 from .providers.base import Applicant, OtpSession, Prefill, ReportOutcome, VerifyOutcome
 from .storage import ReportStorage
 
 _OTP_FORMAT = re.compile(r"^\d{4,8}$")
+
+
+def price_for(report_type: str) -> int:
+    """Price in paise. CRIF can have its own price; unset, it costs the same as CIBIL."""
+    if report_type == ReportType.CRIF and settings.CRIF_REPORT_PRICE_PAISE > 0:
+        return settings.CRIF_REPORT_PRICE_PAISE
+    return settings.REPORT_PRICE_PAISE
 
 
 class OtpResendLimit(PermanentError):
@@ -62,9 +69,16 @@ class ReportService:
 
     @property
     def provider(self):
+        """The CIBIL provider (or the one injected in tests). Per request use provider_for(req)."""
         if self._provider is None:
             self._provider = get_provider()
         return self._provider
+
+    def provider_for(self, req):
+        """The provider for this request's report type (an injected provider serves every type)."""
+        if self._provider is not None or req.report_type == ReportType.CIBIL:
+            return self.provider
+        return get_provider(req.report_type)
 
     @property
     def messaging(self) -> MessagingService:
@@ -74,16 +88,19 @@ class ReportService:
 
     # -- creation & consent --------------------------------------------------------------------------
 
-    def start_request(self, customer) -> tuple[ReportRequest, bool]:
+    def start_request(self, customer, report_type: str = ReportType.CIBIL) -> tuple[ReportRequest, bool]:
         """Return (request, created). An existing open request is returned instead of a duplicate."""
-        if settings.REPORT_PRICE_PAISE <= 0:
+        price = price_for(report_type)
+        if price <= 0:
             raise NotConfiguredError("REPORT_PRICE_PAISE is not set", code="price_not_configured")
         existing = ReportRequest.objects.filter(active_lock=customer.pk).first()
         if existing:
             return existing, False
         try:
             with transaction.atomic():
-                req = ReportRequest.objects.create(customer=customer, price_paise=settings.REPORT_PRICE_PAISE)
+                req = ReportRequest.objects.create(
+                    customer=customer, price_paise=price, report_type=report_type
+                )
         except IntegrityError:  # lost a race with a concurrent start for the same customer
             return ReportRequest.objects.get(active_lock=customer.pk), False
         _system("report.started", req)
@@ -189,14 +206,14 @@ class ReportService:
         with distributed_lock(f"report-otp:{request_id}"):
             req = ReportRequest.objects.select_related("customer").get(pk=request_id)
             if req.report_status == ReportStatus.CONSENTED:
-                session = self.provider.initiate_otp(
+                session = self.provider_for(req).initiate_otp(
                     self._applicant(req.customer), consent_ref=str(req.consent_id)
                 )
                 resend = False
             elif req.report_status == ReportStatus.OTP_SENT:
                 if req.otp_resends >= settings.OTP_MAX_RESENDS:
                     raise OtpResendLimit()
-                session = self.provider.resend_otp(req.provider_session_ref)
+                session = self.provider_for(req).resend_otp(req.provider_session_ref)
                 resend = True
             else:
                 raise InvalidTransition(f"{req.public_ref}: cannot send OTP from {req.report_status}")
@@ -204,7 +221,7 @@ class ReportService:
             with transaction.atomic():
                 req = ReportRequest.objects.select_for_update().get(pk=request_id)
                 req.transition_to(ReportStatus.OTP_SENT)
-                req.provider_name = self.provider.name
+                req.provider_name = self.provider_for(req).name
                 req.provider_session_ref = session.session_ref
                 req.otp_sent_at, req.otp_expires_at = timezone.now(), session.expires_at
                 req.otp_attempts = 0  # a fresh OTP gets fresh attempts; resends are capped separately
@@ -255,7 +272,8 @@ class ReportService:
                 req = ReportRequest.objects.select_for_update().get(pk=request_id)
                 if req.report_status in {ReportStatus.GENERATED, ReportStatus.NO_HIT, ReportStatus.FAILED}:
                     return req.report_status  # already done: idempotent
-                direct = not self.provider.requires_otp
+                provider = self.provider_for(req)
+                direct = not provider.requires_otp
                 claimable = ReportStatus.CONSENTED if direct else ReportStatus.OTP_VERIFIED
                 if req.report_status == claimable:
                     blocked = self._pan_guard(req) if direct else ""
@@ -265,7 +283,7 @@ class ReportService:
                         _system("report.blocked", req, code=blocked)
                         return ReportStatus.FAILED
                     req.transition_to(ReportStatus.FETCHING)  # claim: no second fetch can start
-                    req.provider_name = self.provider.name
+                    req.provider_name = provider.name
                     req.pan_hash = req.customer.pan_hash
                     req.save()
                 elif req.report_status != ReportStatus.FETCHING:  # FETCHING = resume after crash/retry
@@ -277,11 +295,11 @@ class ReportService:
                 if direct:
                     if not consent_id:
                         return self.mark_failed(request_id, "consent_missing")
-                    result = self.provider.fetch_report_without_otp(
+                    result = provider.fetch_report_without_otp(
                         self._applicant(customer, mobile), str(consent_id)
                     )
                 else:
-                    result = self.provider.fetch_report(session_ref)
+                    result = provider.fetch_report(session_ref)
             except PermanentError as exc:
                 return self.mark_failed(request_id, exc.code)
 

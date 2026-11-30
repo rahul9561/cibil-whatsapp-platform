@@ -156,3 +156,11 @@ inspected before any change, and nothing is overwritten without confirmation.
 1. Code + migrations reviewed against the architecture doc (doc updated if the design changed).
 2. `pytest` (and frontend tests where relevant) passing; lint clean.
 3. Change summary: files added/changed, decisions, anything deferred.
+
+## CRIF High Mark next to CIBIL (2026-11-30)
+- When `CRIF_PROVIDER` is set the bot first asks *CIBIL or CRIF*; each choice is its own paid request
+  (`ReportRequest.report_type`, price `CRIF_REPORT_PRICE_PAISE` or the CIBIL price). Without it nothing changes.
+- CRIF via IDSPay (`apps/reports/providers/idspay_crif.py`), built from the client and response supplied by
+  the business: `POST {IDSPAY_BASE_URL}/crif/Credit-ScoreV4` with name + mobile (no PAN). The PDF is made on
+  our server by the business's `crif-pdf-engine` (GitHub, pinned commit). Prefill (Surepass) fills the name.
+- To confirm with IDSPay: how a "no record" response looks, single-word names, billing of timed-out calls.

@@ -84,6 +84,13 @@ RESET_DONE = (
 BTN_RESET = ("reset", "Start over")
 BTN_START_AGAIN = ("hi", "Start again")
 
+# Report type: asked first when CRIF is offered next to CIBIL (CRIF_PROVIDER set).
+CHOOSE_REPORT = (
+    "Which credit report would you like?\n\nCIBIL - from TransUnion CIBIL\nCRIF - from CRIF High Mark"
+)
+BTN_CIBIL = ("cibil", "CIBIL report")
+BTN_CRIF = ("crif", "CRIF report")
+
 # Language choice: asked first, in all five languages at once (the customer can't read the rest yet).
 CHOOSE_LANGUAGE = (
     "Please choose your language.\n"

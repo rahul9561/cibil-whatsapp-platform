@@ -31,8 +31,8 @@ from apps.messaging.models import OTP_PLACEHOLDER, Direction, MessageLog, Messag
 from apps.messaging.services import MessagingService
 from apps.payments.models import PaymentLinkStatus
 from apps.payments.services import PaymentService, format_rupees
-from apps.reports.models import InvalidTransition, ReportRequest, ReportStatus
-from apps.reports.providers import get_prefill_provider
+from apps.reports.models import InvalidTransition, ReportRequest, ReportStatus, ReportType
+from apps.reports.providers import enabled_report_types, get_prefill_provider
 from apps.reports.providers.base import VerifyOutcome
 from apps.reports.services import OtpResendLimit, PrefillLimitReached, ReportService
 
@@ -246,8 +246,23 @@ class Bot:
     # -- idle / start -----------------------------------------------------------------------------------
 
     def _idle(self, choice, reply_id):
+        has_open = ReportRequest.objects.filter(active_lock=self.customer.pk).exists()
+        if not has_open and len(enabled_report_types()) > 1:
+            self.go(S.CHOOSE_REPORT)  # CIBIL or CRIF: each is its own paid request
+            return self.say(self.t.CHOOSE_REPORT, self.t.BTN_CIBIL, self.t.BTN_CRIF)
+        return self._start(ReportType.CIBIL)
+
+    def on_choose_report(self, choice, reply_id):
+        answer = (reply_id or choice or "").strip().lower()
+        if answer in {"cibil", "1"} or "cibil" in answer:
+            return self._start(ReportType.CIBIL)
+        if answer in {"crif", "2"} or "crif" in answer:
+            return self._start(ReportType.CRIF)
+        return self.say(self.t.CHOOSE_REPORT, self.t.BTN_CIBIL, self.t.BTN_CRIF)
+
+    def _start(self, report_type: str):
         try:
-            req, created = self.reports.start_request(self.customer)
+            req, created = self.reports.start_request(self.customer, report_type)
         except PermanentError:
             self.say(self.t.UNAVAILABLE)
             return
@@ -259,9 +274,15 @@ class Bot:
             self.resume(req)
 
     @property
+    def provider(self):
+        """Provider of the current request's report type (CIBIL: CREDIT_PROVIDER, CRIF: CRIF_PROVIDER)."""
+        req = self.conv.active_report_request
+        return self.reports.provider_for(req) if req is not None else self.reports.provider
+
+    @property
     def prefill_mode(self) -> bool:
         # Prefill (one provider) only feeds report providers without OTP (another provider).
-        if not settings.PREFILL_BY_MOBILE or self.reports.provider.requires_otp:
+        if not settings.PREFILL_BY_MOBILE or self.provider.requires_otp:
             return False
         return get_prefill_provider() is not None
 
@@ -298,7 +319,7 @@ class Bot:
 
     @property
     def needed(self) -> frozenset[str]:
-        return self.reports.provider.required_fields
+        return self.provider.required_fields
 
     def _ask(self, field: str):
         for name, state, prompt in self.FIELD_STEPS:
@@ -330,7 +351,7 @@ class Bot:
         if status == ReportStatus.DRAFT:
             self.start_details()
         elif status == ReportStatus.CONSENTED:
-            if self.reports.provider.requires_otp:
+            if self.provider.requires_otp:
                 self.request_otp()
             elif self.conv.state == S.FETCHING_REPORT:
                 self.start_direct_fetch(req, self.t.STILL_FETCHING)
@@ -520,7 +541,7 @@ class Bot:
 
     def consent(self) -> tuple[str, str]:
         """(version, exact text) for the active provider: the OTP promise only appears when it is true."""
-        direct = not self.reports.provider.requires_otp
+        direct = not self.provider.requires_otp
         prefill = self.prefill_mode and not self.conv.context.get("details_confirmed")
         if prefill:
             verification = self.t.CONSENT_PREFILL_LINE.format(mobile=self.customer.masked_phone)
@@ -530,7 +551,7 @@ class Bot:
             verification = self.t.CONSENT_OTP_LINE
         text = self.t.CONSENT_TEXT.format(
             verification=verification,
-            price=format_rupees(settings.REPORT_PRICE_PAISE),
+            price=format_rupees(self.request.price_paise if self.request else settings.REPORT_PRICE_PAISE),
             retention=settings.REPORT_PDF_RETENTION_DAYS,
         )
         flavour = "prefill" if prefill else "direct" if direct else "otp"
@@ -549,7 +570,7 @@ class Bot:
             if pending:
                 self.apply_pending(pending)  # only now do looked-up details enter the customer record
                 clear_pending(self.customer)
-            if consented and not self.reports.provider.requires_otp:
+            if consented and not self.provider.requires_otp:
                 return self.start_direct_fetch(req, self.t.FETCHING_DIRECT)
             self.conv.context = {**self.conv.context, "details_confirmed": True}
             self.go(S.AWAITING_CONSENT)
@@ -577,7 +598,7 @@ class Bot:
             self.reports.record_consent(
                 self.request.pk, text_version=version, text=text, wa_message_id=self.wa_message_id
             )
-            if self.reports.provider.requires_otp:
+            if self.provider.requires_otp:
                 self.request_otp()
             elif self.details_complete() and (
                 self.conv.context.get("details_confirmed") or not self.prefill_mode

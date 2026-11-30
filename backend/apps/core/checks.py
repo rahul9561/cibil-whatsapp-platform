@@ -131,3 +131,17 @@ def check_smartauth(app_configs, **kwargs):
     if not settings.BUREAU_B_BASE_URL.startswith("https://"):
         errors.append(Error("BUREAU_B_BASE_URL must be set and use https.", id="core.E013"))
     return errors
+
+
+@register(Tags.security, deploy=False)
+def check_crif(app_configs, **kwargs):
+    if getattr(settings, "CRIF_PROVIDER", "") != "idspay":
+        return []
+    errors = [
+        Error(f"{name} is required when CRIF_PROVIDER=idspay.", id="core.E016")
+        for name in ("IDSPAY_API_ID", "IDSPAY_API_KEY", "IDSPAY_TOKEN_ID")
+        if not getattr(settings, name, "")
+    ]
+    if not settings.IDSPAY_BASE_URL.startswith("https://"):
+        errors.append(Error("IDSPAY_BASE_URL must be set and use https.", id="core.E017"))
+    return errors

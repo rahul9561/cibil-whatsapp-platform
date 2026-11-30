@@ -214,11 +214,13 @@ class SmartAuthCreditReportProvider(CreditReportProvider):
         except ValueError:
             body = None  # e.g. an HTML error page from a proxy
         if resp.status_code != 200 or not isinstance(body, dict):
-            raise PermanentError("smartauth: unexpected response", code=f"smartauth_http_{resp.status_code}")
+            code = f"smartauth_http_{resp.status_code}"
+            raise PermanentError(f"smartauth: unexpected response ({code})", code=code)
         if body.get("status") != 1:
             # CONFIRM with SmartAuth: the message for "no credit history" (no hit), so it can map to NO_HIT
             # (customer told they weren't charged) instead of FAILED. Both cost the customer nothing.
-            raise PermanentError(
-                "smartauth: request rejected", code=f"smartauth_{_code(body.get('message'))}"
-            )
+            # The code (from SmartAuth's message, never personal data) is also in the text, so logs and
+            # tracebacks say why without anyone digging.
+            code = f"smartauth_{_code(body.get('message'))}"
+            raise PermanentError(f"smartauth: request rejected ({code})", code=code)
         return body

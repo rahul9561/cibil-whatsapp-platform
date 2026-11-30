@@ -67,15 +67,17 @@ def expire_stale_requests() -> dict:
     #    the fetch (restarted in step 3); otherwise it is waiting for the customer to confirm details.
     from apps.conversations.models import ConversationState
 
-    from .providers import get_provider
+    from .providers import enabled_report_types, get_provider
 
-    direct = not get_provider().requires_otp
+    # Each report type has its own provider (CIBIL: CREDIT_PROVIDER, CRIF: CRIF_PROVIDER).
+    direct_by_type = {t: not get_provider(t).requires_otp for t in enabled_report_types()}
+    any_direct = any(direct_by_type.values())
     fetching = ConversationState.FETCHING_REPORT
     for req in ReportRequest.objects.filter(
         report_status__in=ABANDONABLE, status_changed_at__lt=stale_before
     ):
         if (
-            direct
+            direct_by_type.get(req.report_type, False)
             and req.report_status == ReportStatus.CONSENTED
             and Conversation.objects.filter(customer_id=req.customer_id, state=fetching).exists()
         ):
@@ -115,7 +117,7 @@ def expire_stale_requests() -> dict:
     # 3. Self-healing: a fetch whose task was lost (worker crash, broker restart). Fetch is exactly-once,
     #    so restarting it is safe: it resumes from FETCHING instead of pulling a second report.
     waiting = Q(report_status__in=[ReportStatus.OTP_VERIFIED, ReportStatus.FETCHING])
-    if direct:  # consented and confirmed: the conversation says "fetching" but the task never ran
+    if any_direct:  # consented and confirmed: the conversation says "fetching" but the task never ran
         waiting |= Q(report_status=ReportStatus.CONSENTED, customer__conversation__state=fetching)
     stuck = ReportRequest.objects.filter(
         waiting,
