@@ -1,0 +1,192 @@
+
+name: CIBIL Backend CI & Production Deploy
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "infrastructure/docker/backend.Dockerfile"
+      - "infrastructure/compose/docker-compose.prod.yml"
+      - ".github/workflows/backend-deploy.yml"
+
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cibil-backend-production
+  cancel-in-progress: false
+
+jobs:
+
+  # -----------------------------------------
+  # JOB 1: BACKEND TESTING
+  # -----------------------------------------
+
+  test:
+    name: Backend CI
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements/dev.txt
+
+      - name: Install Dependencies
+        working-directory: backend
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements/dev.txt
+
+      - name: Django System Check
+        working-directory: backend
+        run: |
+          python manage.py check
+
+      - name: Run Backend Tests
+        working-directory: backend
+        run: |
+          pytest
+
+  # -----------------------------------------
+  # JOB 2: PRODUCTION DEPLOYMENT
+  # -----------------------------------------
+
+  deploy:
+    name: Deploy Backend to Hostinger VPS
+    runs-on: ubuntu-latest
+    needs: test
+
+    if: github.ref == 'refs/heads/main'
+
+    steps:
+      - name: Deploy Backend via SSH
+        uses: appleboy/ssh-action@v1.2.2
+
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          port: 22
+          command_timeout: 30m
+
+          script: |
+            set -eu
+
+            PROJECT_DIR="/var/www/cibil-whatsapp-platform"
+
+            cd "$PROJECT_DIR"
+
+            echo "=================================="
+            echo "CIBIL BACKEND PRODUCTION DEPLOY"
+            echo "=================================="
+
+            # --------------------------------
+            # 1. UPDATE SOURCE CODE
+            # --------------------------------
+
+            echo "[1/7] Fetching latest code..."
+
+            git fetch origin main
+
+            git checkout main
+
+            git reset --hard "${{ github.sha }}"
+
+            # --------------------------------
+            # 2. VERIFY ENVIRONMENT
+            # --------------------------------
+
+            echo "[2/7] Checking production environment..."
+
+            if [ ! -f .env.prod ]; then
+              echo "ERROR: .env.prod not found!"
+              exit 1
+            fi
+
+            # --------------------------------
+            # 3. SET IMAGE TAG
+            # --------------------------------
+
+            echo "[3/7] Setting Docker image tag..."
+
+            export IMAGE_TAG="${{ github.sha }}"
+            export ENV_FILE="$PROJECT_DIR/.env.prod"
+
+            COMPOSE="docker compose -f infrastructure/compose/docker-compose.prod.yml --env-file .env.prod"
+
+            echo "Image tag: $IMAGE_TAG"
+
+            # --------------------------------
+            # 4. BUILD BACKEND
+            # --------------------------------
+
+            echo "[4/7] Building backend image..."
+
+            $COMPOSE build web
+
+            # --------------------------------
+            # 5. DATABASE MIGRATIONS
+            # --------------------------------
+
+            echo "[5/7] Running Django migrations..."
+
+            $COMPOSE --profile tools run --rm migrate
+
+            # --------------------------------
+            # 6. UPDATE BACKEND SERVICES
+            # --------------------------------
+
+            echo "[6/7] Updating backend containers..."
+
+            $COMPOSE up -d --no-deps web worker beat
+
+            # --------------------------------
+            # 7. HEALTH CHECK
+            # --------------------------------
+
+            echo "[7/7] Waiting for backend health..."
+
+            HEALTHY=0
+
+            for i in $(seq 1 30); do
+
+              STATUS=$($COMPOSE ps web --format json | grep -o '"Health":"[^"]*"' | head -1 || true)
+
+              if echo "$STATUS" | grep -q "healthy"; then
+                HEALTHY=1
+                break
+              fi
+
+              sleep 5
+
+            done
+
+            if [ "$HEALTHY" -ne 1 ]; then
+              echo "ERROR: Backend health check failed!"
+
+              $COMPOSE logs --tail=100 web
+
+              exit 1
+            fi
+
+            echo "Backend health check passed!"
+
+            # --------------------------------
+            # FINAL STATUS
+            # --------------------------------
+
+            echo "=================================="
+            echo "BACKEND DEPLOYMENT SUCCESSFUL"
+            echo "=================================="
+
+            $COMPOSE ps web worker beat
