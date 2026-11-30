@@ -30,9 +30,20 @@ jobs:
     name: Backend CI
     runs-on: ubuntu-latest
 
+    # Test settings: SQLite, fixed test keys, every real service blocked. Without these, manage.py check
+    # loads the normal settings and stops on the missing DJANGO_SECRET_KEY / database.
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings.test
+      DATABASE_URL: "sqlite:///:memory:"
+
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
+
+      - name: System Libraries for mysqlclient
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends default-libmysqlclient-dev pkg-config
 
       - name: Setup Python
         uses: actions/setup-python@v5
