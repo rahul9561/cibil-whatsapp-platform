@@ -164,3 +164,20 @@ inspected before any change, and nothing is overwritten without confirmation.
   the business: `POST {IDSPAY_BASE_URL}/crif/Credit-ScoreV4` with name + mobile (no PAN). The PDF is made on
   our server by the business's `crif-pdf-engine` (GitHub, pinned commit). Prefill (Surepass) fills the name.
 - To confirm with IDSPay: how a "no record" response looks, single-word names, billing of timed-out calls.
+
+## CIBIL via IDSPay TransUnion Hybrid (2026-11-30)
+- Replaces SmartAuth as the CIBIL provider: `CREDIT_PROVIDER=idspay`
+  (`apps/reports/providers/idspay_cibil.py`), built from the client code and response sample supplied by the
+  business. `POST {IDSPAY_BASE_URL}/srv5/transunion-Score-Hybrid` with the IDSPAY_* credentials, forename,
+  surname, 10-digit phone, gender (Male/Female), PAN, date of birth and `generate_xaler_reports=Y`; email when
+  known. No OTP, so the PAN-misuse guards apply. Prefill (Surepass) fills name/PAN/gender; the bot asks the
+  date of birth.
+- The PDF is generated on our server from the response by the business's `cibil-pdf-engine`
+  (github.com/rahul9561/normal-cibil-report, pinned commit; WeasyPrint, so the backend image now installs
+  Pango/HarfBuzz and DejaVu fonts). The response's `pdf_url` is never downloaded. Score =
+  `data.report_summary.credit_score`, reference = `control_number`.
+- `IV_IN_PROGRESS` (bureau wants extra identity verification) and `data.status=pending` fail the request with
+  `cibil_iv_pending`; the customer is told they weren't charged. SmartAuth stays selectable
+  (`CREDIT_PROVIDER=smartauth`) as a fallback.
+- To confirm with IDSPay: how to continue an `IV_IN_PROGRESS` request (alternate mobile), the "no record"
+  response, how middle names should be sent, billing of timed-out calls.

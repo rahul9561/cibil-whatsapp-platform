@@ -130,6 +130,8 @@ SUREPASS_PDF_HOSTS = env.list("SUREPASS_PDF_HOSTS", default=["amazonaws.com"])
 # SmartAuth "bureau B" CIBIL report API (CREDIT_PROVIDER=smartauth): PDF made here by befisc_reportforge.
 BUREAU_B_BASE_URL = env("BUREAU_B_BASE_URL", default="")
 BUREAU_B_AUTHKEY = env("BUREAU_B_AUTHKEY", default="")
+# IDSPay also serves CIBIL (CREDIT_PROVIDER=idspay: TransUnion "transunion-Score-Hybrid", PDF made here by
+# cibil-pdf-engine) with the same IDSPAY_* credentials below.
 # CRIF High Mark report via IDSPay (CRIF_PROVIDER=idspay). Empty = CRIF not offered; the bot then only does
 # CIBIL. PDF made here by crif-pdf-engine. Credentials only ever from the environment.
 CRIF_PROVIDER = env("CRIF_PROVIDER", default="")

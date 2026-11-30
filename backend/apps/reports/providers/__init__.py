@@ -10,6 +10,8 @@ PROVIDERS = {
     "mock_no_otp": "apps.reports.providers.mock.MockDirectCreditReportProvider",  # Surepass-like, no OTP
     "surepass": "apps.reports.providers.surepass.SurepassCreditReportProvider",
     "smartauth": "apps.reports.providers.smartauth.SmartAuthCreditReportProvider",  # PDF: befisc_reportforge
+    # TransUnion CIBIL via IDSPay "transunion-Score-Hybrid" (same IDSPAY_* credentials as CRIF).
+    "idspay": "apps.reports.providers.idspay_cibil.IdsPayCibilProvider",  # PDF: cibil-pdf-engine
 }
 
 # CRIF High Mark report (CRIF_PROVIDER). Empty = CRIF not offered.

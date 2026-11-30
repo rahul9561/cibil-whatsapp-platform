@@ -12,5 +12,7 @@ razorpay==2.0.1
 # CIBIL report PDF from the bureau's JSON (SmartAuth): the business's own package, pinned to one commit
 # so every build installs exactly the reviewed code. Zip download: no git needed in the image.
 befisc-reportforge @ https://github.com/rahul9561/befisccibilreport/archive/7301deb59be2cbb30524449d7a0eb7dd1cbe5ddd.zip
+# CIBIL report PDF from the IDSPay TransUnion response: the business's own package (WeasyPrint), pinned commit.
+cibil-pdf-engine @ https://github.com/rahul9561/normal-cibil-report/archive/e194b36b82baf5dc24447c93567534e536b66ac8.zip
 # CRIF High Mark report PDF from the bureau's JSON (IDSPay): the business's own package, pinned commit.
 crif-pdf-engine @ https://github.com/rahul9561/crif-pdf-engine/archive/7c0f57350410a9646f1ba5daadaa35829c430dae.zip

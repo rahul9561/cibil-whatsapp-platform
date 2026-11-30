@@ -12,9 +12,10 @@ Tick every item before real customers are let in. Items marked **(blocking)** ar
 - [ ] DPDP Act 2023: data-retention schedule, erasure procedure and breach-response contact agreed.
 
 ## Integrations
-- [ ] **(blocking)** `CREDIT_PROVIDER=smartauth` with production `BUREAU_B_BASE_URL` and `BUREAU_B_AUTHKEY`; one
-      real report fetched, its PDF (befisc_reportforge) checked by eye (layout, score, all pages) and delivered
-      end to end. `ALLOW_MOCK_ADAPTERS` is unset. (`surepass` remains available as an alternative.)
+- [ ] **(blocking)** `CREDIT_PROVIDER=idspay` with production `IDSPAY_BASE_URL`, `IDSPAY_API_ID`, `IDSPAY_API_KEY`
+      and `IDSPAY_TOKEN_ID`; one real report fetched, its PDF (cibil-pdf-engine) checked by eye (layout, score,
+      all pages) and delivered end to end. `ALLOW_MOCK_ADAPTERS` is unset. (`smartauth` and `surepass` remain
+      available as alternatives.)
 - [ ] SmartAuth confirmed: mobile format (10 digits vs 91…), the "no credit history" response (status 1
       without `TrueLinkCreditReport`?) and billing of timed-out calls.
 - [ ] befisc_reportforge: a new version is used by changing the pinned commit in
