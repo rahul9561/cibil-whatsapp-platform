@@ -116,7 +116,7 @@ export function TwoFactor() {
 
   if (!session) return <Navigate to="/login" replace />;
   if (session.fully_authenticated) return <Navigate to="/" replace />;
-  const enrolling = !session.two_factor.enrolled;
+  const enrolling = !session.two_factor?.enrolled;
 
   const run = async (fn) => {
     setBusy(true);

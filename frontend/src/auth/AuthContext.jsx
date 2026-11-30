@@ -5,6 +5,12 @@ import { ApiError, get, post } from "../api/client";
 // session = null (logged out) | { user, two_factor: {required, enrolled, verified}, fully_authenticated }
 const AuthContext = createContext(null);
 
+// Only accept a real session object from the API; anything else is a server/proxy problem, not a login.
+function checked(s) {
+  if (s && s.user && s.two_factor && typeof s.fully_authenticated === "boolean") return s;
+  throw new ApiError(502, { detail: "Unexpected sign-in response from the server. Please try again." });
+}
+
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(undefined); // undefined = still loading
   const queryClient = useQueryClient();
@@ -12,7 +18,7 @@ export function AuthProvider({ children }) {
   const refresh = useCallback(async () => {
     try {
       await get("auth/csrf");
-      setSession(await get("auth/me"));
+      setSession(checked(await get("auth/me")));
     } catch (err) {
       if (err instanceof ApiError && err.status === 403) setSession(null);
       else throw err;
@@ -27,19 +33,19 @@ export function AuthProvider({ children }) {
     () => ({
       async login(email, password) {
         await get("auth/csrf");
-        const s = await post("auth/login", { email, password });
+        const s = checked(await post("auth/login", { email, password }));
         await get("auth/csrf"); // session key rotated on login: pick up the new CSRF cookie
         setSession(s);
         return s;
       },
       async verify(token) {
-        setSession(await post("auth/2fa/verify", { token }));
+        setSession(checked(await post("auth/2fa/verify", { token })));
       },
       async startSetup() {
         return post("auth/2fa/setup");
       },
       async confirmSetup(token) {
-        setSession(await post("auth/2fa/confirm", { token }));
+        setSession(checked(await post("auth/2fa/confirm", { token })));
       },
       async logout() {
         try {

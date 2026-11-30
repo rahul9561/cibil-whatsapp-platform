@@ -38,4 +38,12 @@ describe("api client", () => {
     );
     expect(await api("reminders/1", { method: "DELETE" })).toBeNull();
   });
+
+  it("treats an HTML page with status 200 as an error, not data", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response("<!doctype html><html></html>", { status: 200 })),
+    );
+    await expect(api("auth/me")).rejects.toThrow(/web page instead of data/);
+  });
 });

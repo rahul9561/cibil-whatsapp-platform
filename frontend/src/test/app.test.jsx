@@ -44,6 +44,19 @@ describe("sign-in", () => {
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Invalid email or password.");
   });
+
+  it("shows an error instead of crashing when the API sends a web page", async () => {
+    mockApi({
+      "GET auth/me": respond(403, {}),
+      "POST auth/login": { detail: "<!doctype html>" },
+    });
+    renderApp("/login");
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Email"), "x@example.com");
+    await user.type(screen.getByLabelText("Password"), "a-long-password");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Unexpected sign-in response/);
+  });
 });
 
 describe("role-aware navigation", () => {

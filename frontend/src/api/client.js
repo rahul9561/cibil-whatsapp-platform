@@ -52,15 +52,25 @@ export async function api(path, { method = "GET", body, params } = {}) {
   });
   if (res.status === 204) return null;
   let data = null;
+  let isJson = true;
   const text = await res.text();
   if (text) {
     try {
       data = JSON.parse(text);
     } catch {
+      isJson = false;
       data = { detail: text.slice(0, 200) };
     }
   }
   if (!res.ok) throw new ApiError(res.status, data);
+  // A "successful" HTML page means the request never reached the API (e.g. the web server answered with the
+  // SPA's index.html). Treat it as an error instead of handing a fake object to the app.
+  if (!isJson) {
+    throw new ApiError(502, {
+      detail:
+        "The server sent a web page instead of data. The API is not reachable at /api/ — check the proxy.",
+    });
+  }
   return data;
 }
 
