@@ -30,6 +30,7 @@ export function label(value) {
   if (!value) return "—";
   return String(value)
     .replace(/_/g, " ")
+    .replace(/\b(otp|pdf|pan|ip)\b/gi, (w) => w.toUpperCase())
     .replace(/^\w/, (c) => c.toUpperCase());
 }
 
@@ -49,17 +50,22 @@ const WARN = [
   "pending",
   "awaiting_payment",
   "otp_sent",
-  "fetching",
   "queued",
   "requested",
   "approved",
+  "open",
+  "partially_refunded",
+  "unpaid",
+];
+// In-flight or informational: work is moving, nothing is wrong.
+const INFO = [
+  "fetching",
   "processing",
   "in_progress",
-  "open",
   "scheduled",
-  "partially_refunded",
   "consented",
   "otp_verified",
+  "received",
   "draft",
 ];
 const BAD = [
@@ -78,5 +84,29 @@ export function tone(value) {
   if (GOOD.includes(value)) return "green";
   if (BAD.includes(value)) return "red";
   if (WARN.includes(value)) return "amber";
+  if (INFO.includes(value)) return "blue";
   return "slate";
+}
+
+// Report products offered on WhatsApp (`report_type` on a report request).
+export const REPORT_TYPES = {
+  cibil: { short: "CIBIL", long: "TransUnion CIBIL" },
+  crif: { short: "CRIF", long: "CRIF High Mark" },
+};
+
+// Customer's chosen chat language (`language` on a customer).
+export const LANGUAGES = {
+  en: "English",
+  hi: "हिंदी · Hindi",
+  pa: "ਪੰਜਾਬੀ · Punjabi",
+  te: "తెలుగు · Telugu",
+  ta: "தமிழ் · Tamil",
+};
+
+export function initials(text) {
+  const parts = String(text || "")
+    .replace(/@.*/, "")
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  return ((parts[0]?.[0] || "?") + (parts[1]?.[0] || "")).toUpperCase();
 }

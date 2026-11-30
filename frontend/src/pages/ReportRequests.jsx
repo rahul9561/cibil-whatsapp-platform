@@ -1,6 +1,19 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  Ban,
+  FileDown,
+  FileText,
+  Hash,
+  Link2,
+  PhoneCall,
+  RotateCcw,
+  Search,
+  Send,
+  TriangleAlert,
+} from "lucide-react";
 import { get, post } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { dateTime, label, rupees } from "../components/format";
@@ -9,15 +22,20 @@ import {
   Button,
   Card,
   DataTable,
+  DetailList,
   ErrorBox,
   Field,
+  Filters,
   Input,
   Modal,
+  Notice,
   PageHeader,
   Pagination,
+  ReportTypeBadge,
   Select,
   Spinner,
   Textarea,
+  buttonClass,
 } from "../components/ui";
 import { useAction } from "../components/useAction";
 import { useList } from "../components/useList";
@@ -35,6 +53,17 @@ const REPORT_STATUSES = [
   "cancelled",
 ];
 
+function PaymentBadge({ status }) {
+  return (
+    <Badge
+      value={status === "awaiting_payment" ? "pending" : status}
+      tone={status === "no_link" ? "slate" : undefined}
+    >
+      {label(status)}
+    </Badge>
+  );
+}
+
 export function ReportRequests() {
   const navigate = useNavigate();
   const list = useList("report-requests");
@@ -43,30 +72,28 @@ export function ReportRequests() {
     {
       key: "public_ref",
       title: "Reference",
-      render: (r) => <span className="font-mono">{r.public_ref}</span>,
+      render: (r) => <span className="mono font-semibold text-slate-900">{r.public_ref}</span>,
     },
+    { key: "report_type", title: "Bureau", render: (r) => <ReportTypeBadge type={r.report_type} /> },
     { key: "customer_phone", title: "Customer" },
     { key: "report_status", title: "Report", render: (r) => <Badge value={r.report_status} /> },
-    {
-      key: "payment_status",
-      title: "Payment",
-      render: (r) => (
-        <Badge value={r.payment_status === "awaiting_payment" ? "pending" : r.payment_status}>
-          {label(r.payment_status)}
-        </Badge>
-      ),
-    },
+    { key: "payment_status", title: "Payment", render: (r) => <PaymentBadge status={r.payment_status} /> },
     { key: "delivery_status", title: "Delivery", render: (r) => <Badge value={r.delivery_status} /> },
     { key: "price_paise", title: "Price", render: (r) => rupees(r.price_paise) },
     { key: "created_at", title: "Created", render: (r) => dateTime(r.created_at) },
   ];
   return (
     <>
-      <PageHeader title="Report requests" />
-      <Card>
-        <div className="mb-3 grid gap-3 sm:grid-cols-4">
+      <PageHeader
+        title="Report requests"
+        subtitle="Every CIBIL and CRIF report a customer has asked for on WhatsApp."
+        icon={FileText}
+      />
+      <Card flush>
+        <Filters>
           <Field label="Reference">
             <Input
+              icon={Search}
               placeholder="CR-…"
               value={filters.public_ref || ""}
               onChange={(e) => setFilter("public_ref", e.target.value.trim())}
@@ -99,18 +126,20 @@ export function ReportRequests() {
               }
             />
           </Field>
-        </div>
-        <ErrorBox error={list.error} />
-        {list.isLoading ? (
-          <Spinner />
-        ) : (
-          <DataTable
-            columns={columns}
-            rows={list.rows}
-            onRowClick={(r) => navigate(`/report-requests/${r.id}`)}
-            empty="No report requests found."
-          />
+        </Filters>
+        {list.error && (
+          <div className="px-4 pt-4 sm:px-5">
+            <ErrorBox error={list.error} />
+          </div>
         )}
+        <DataTable
+          loading={list.isLoading}
+          columns={columns}
+          rows={list.rows}
+          onRowClick={(r) => navigate(`/report-requests/${r.id}`)}
+          empty="No report requests found. Try clearing a filter."
+          emptyArt="search"
+        />
         <Pagination page={list.page} count={list.count} onPage={list.setPage} />
       </Card>
     </>
@@ -136,17 +165,13 @@ export function ReportRequestDetail() {
   const rows = [
     [
       "Customer",
-      <Link key="c" className="text-brand-600 hover:underline" to={`/customers/${r.customer}`}>
+      <Link key="c" className="link" to={`/customers/${r.customer}`}>
         {r.customer_phone}
       </Link>,
     ],
+    ["Bureau", <ReportTypeBadge key="t" type={r.report_type} />],
     ["Report", <Badge key="r" value={r.report_status} />],
-    [
-      "Payment",
-      <Badge key="p" value={r.payment_status === "awaiting_payment" ? "pending" : r.payment_status}>
-        {label(r.payment_status)}
-      </Badge>,
-    ],
+    ["Payment", <PaymentBadge key="p" status={r.payment_status} />],
     ["Delivery", <Badge key="d" value={r.delivery_status} />],
     ["Price", rupees(r.price_paise)],
     ["Created", dateTime(r.created_at)],
@@ -156,18 +181,26 @@ export function ReportRequestDetail() {
     ["OTP attempts / resends", `${r.otp_attempts} / ${r.otp_resends}`],
     ["Provider", r.provider_name || "—"],
   ];
-  if (r.failure_code)
-    rows.push(["Failure", `${label(r.failure_code)}${r.failure_detail ? ` — ${r.failure_detail}` : ""}`]);
 
   return (
     <>
       <PageHeader
-        title={<span className="font-mono">{r.public_ref}</span>}
+        back={{ to: "/report-requests", text: "All report requests" }}
+        title={<span className="mono text-[0.95em]">{r.public_ref}</span>}
+        subtitle={
+          <span className="inline-flex flex-wrap items-center gap-2">
+            <ReportTypeBadge type={r.report_type} />
+            <Badge value={r.report_status} />
+            <PaymentBadge status={r.payment_status} />
+          </span>
+        }
+        icon={FileText}
         actions={
           <>
             {can("report.manage") && (
               <Button
                 variant="secondary"
+                icon={RotateCcw}
                 disabled={action.busy}
                 onClick={async () => {
                   const res = await action.run(() => post(`report-requests/${id}/retry`));
@@ -179,7 +212,8 @@ export function ReportRequestDetail() {
             )}
             {can("payment.resend_link") && r.report_status === "generated" && r.payment_status !== "paid" && (
               <Button
-                variant="secondary"
+                variant="success"
+                icon={Send}
                 disabled={action.busy}
                 onClick={async () => {
                   const l = await action.run(() => post(`report-requests/${id}/payment-links/resend`));
@@ -191,14 +225,15 @@ export function ReportRequestDetail() {
             )}
             {can("report.download") && r.has_document && (
               <a
-                className="inline-flex items-center rounded-md bg-white px-3 py-1.5 text-sm font-medium text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"
+                className={buttonClass({ variant: "secondary" })}
                 href={`/api/v1/report-requests/${id}/document`}
               >
+                <FileDown className="h-4 w-4" aria-hidden="true" />
                 Download PDF
               </a>
             )}
             {can("report.manage") && cancellable && (
-              <Button variant="danger" onClick={() => setCancelling(true)}>
+              <Button variant="ghost-danger" icon={Ban} onClick={() => setCancelling(true)}>
                 Cancel request
               </Button>
             )}
@@ -206,36 +241,41 @@ export function ReportRequestDetail() {
         }
       />
       <ErrorBox error={action.error} />
-      {notice && <p className="mb-3 rounded-md bg-emerald-50 p-2 text-sm text-emerald-700">{notice}</p>}
+      {notice && <Notice onClose={() => setNotice("")}>{notice}</Notice>}
+      {r.failure_code && (
+        <Notice tone="danger">
+          <span className="font-semibold">{label(r.failure_code)}</span>
+          {r.failure_detail ? ` — ${r.failure_detail}` : ""}
+        </Notice>
+      )}
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Details">
-          <dl className="space-y-2 text-sm">
-            {rows.map(([k, v]) => (
-              <div key={k} className="flex justify-between gap-2">
-                <dt className="text-slate-500">{k}</dt>
-                <dd className="text-right">{v}</dd>
-              </div>
-            ))}
-          </dl>
+        <Card title="Details" icon={Hash}>
+          <DetailList rows={rows} />
           {r.followup && (
             <Link
               to={`/follow-ups/${r.followup.id}`}
-              className="mt-4 block text-sm text-brand-600 hover:underline"
+              className="mt-4 flex items-center gap-3 rounded-xl bg-brand-50 p-3 text-sm text-brand-900 ring-1 ring-inset ring-brand-100 transition hover:bg-brand-100"
             >
-              Follow-up: {label(r.followup.status)}
-              {r.followup.assigned_to ? ` · ${r.followup.assigned_to}` : ""} →
+              <PhoneCall className="h-4 w-4 shrink-0 text-brand-700" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold">Follow-up: {label(r.followup.status)}</span>
+                {r.followup.assigned_to && (
+                  <span className="block truncate text-xs text-brand-700">{r.followup.assigned_to}</span>
+                )}
+              </span>
+              <ArrowRight className="h-4 w-4 shrink-0" aria-hidden="true" />
             </Link>
           )}
         </Card>
-        <Card title="Payment links" className="lg:col-span-2">
+        <Card title="Payment links" icon={Link2} className="lg:col-span-2" flush>
           <DataTable
             rows={r.payment_links}
-            empty="No payment link yet."
+            empty="No payment link yet. One is created when the report is ready."
             columns={[
               {
                 key: "reference_id",
                 title: "Reference",
-                render: (l) => <span className="font-mono">{l.reference_id}</span>,
+                render: (l) => <span className="mono">{l.reference_id}</span>,
               },
               { key: "status", title: "Status", render: (l) => <Badge value={l.status} /> },
               { key: "amount_paise", title: "Amount", render: (l) => rupees(l.amount_paise) },
@@ -249,6 +289,8 @@ export function ReportRequestDetail() {
       <Modal
         open={cancelling}
         title="Cancel this request?"
+        icon={TriangleAlert}
+        danger
         onClose={() => setCancelling(false)}
         footer={
           <>
@@ -258,6 +300,7 @@ export function ReportRequestDetail() {
             <Button
               variant="danger"
               disabled={!reason.trim() || action.busy}
+              loading={action.busy}
               onClick={async () => {
                 if (await action.run(() => post(`report-requests/${id}/cancel`, { reason })))
                   setCancelling(false);

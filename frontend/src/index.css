@@ -1,7 +1,40 @@
+@import "@fontsource-variable/inter/wght.css";
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-body {
-  @apply text-slate-900 antialiased;
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-slate-50 font-sans text-slate-900 antialiased;
+    font-feature-settings: "cv11", "ss01";
+  }
+  /* One visible, consistent keyboard focus ring everywhere (mouse clicks don't show it). */
+  :focus-visible {
+    @apply outline-none ring-2 ring-brand-500 ring-offset-2 ring-offset-white;
+  }
+  input[type="checkbox"] {
+    @apply h-4 w-4 rounded border-slate-300 text-brand-600 accent-brand-600;
+  }
+}
+
+@layer components {
+  .link {
+    @apply font-medium text-brand-700 underline-offset-2 hover:text-brand-800 hover:underline;
+  }
+  .mono {
+    @apply font-mono text-[0.8125rem] tracking-tight;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

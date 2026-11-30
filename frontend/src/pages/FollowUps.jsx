@@ -1,28 +1,68 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import {
+  ArrowRight,
+  Bell,
+  CalendarClock,
+  CircleX,
+  MessageCircle,
+  NotebookPen,
+  Phone,
+  PhoneCall,
+  PlayCircle,
+  Send,
+  StickyNote,
+  UserRound,
+} from "lucide-react";
 import { get, patch, post, del } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
 import { dateTime, label, relative, rupees } from "../components/format";
 import {
+  Avatar,
   Badge,
   Button,
   Card,
   DataTable,
+  DetailList,
+  Empty,
   ErrorBox,
   Field,
+  Filters,
+  Hint,
   Input,
   Modal,
+  Notice,
   PageHeader,
   Pagination,
   Select,
   Spinner,
   Textarea,
+  buttonClass,
 } from "../components/ui";
 import { useAction } from "../components/useAction";
 import { useList } from "../components/useList";
 
 const PRIORITY = { 1: "Low", 2: "Normal", 3: "High" };
+const PRIORITY_STYLE = {
+  1: "text-slate-500",
+  2: "text-slate-700",
+  3: "font-semibold text-red-700",
+};
+
+function Priority({ value }) {
+  return (
+    <span className={`inline-flex items-center gap-1.5 ${PRIORITY_STYLE[value] || ""}`}>
+      <span
+        aria-hidden="true"
+        className={`h-2 w-2 rounded-full ${value === 3 ? "bg-red-500" : value === 1 ? "bg-slate-300" : "bg-brand-400"}`}
+      />
+      {PRIORITY[value]}
+    </span>
+  );
+}
+
+const CHANNEL_ICON = { call: Phone, whatsapp: MessageCircle, other: StickyNote };
 
 export function FollowUps() {
   const navigate = useNavigate();
@@ -30,20 +70,41 @@ export function FollowUps() {
   const { filters, setFilter } = list;
 
   const columns = [
-    { key: "report_ref", title: "Report", render: (r) => <span className="font-mono">{r.report_ref}</span> },
+    {
+      key: "report_ref",
+      title: "Report",
+      render: (r) => <span className="mono font-semibold">{r.report_ref}</span>,
+    },
     { key: "customer_phone", title: "Customer" },
-    { key: "amount_paise", title: "Amount", render: (r) => rupees(r.amount_paise) },
+    {
+      key: "amount_paise",
+      title: "Amount",
+      render: (r) => <span className="font-medium text-slate-900">{rupees(r.amount_paise)}</span>,
+    },
     { key: "status", title: "Status", render: (r) => <Badge value={r.status} /> },
     {
       key: "assigned_to_email",
       title: "Assigned to",
-      render: (r) => r.assigned_to_email || <em className="text-slate-400">Unassigned</em>,
+      render: (r) =>
+        r.assigned_to_email ? (
+          <span className="flex items-center gap-2">
+            <Avatar text={r.assigned_to_email} className="h-6 w-6 text-[10px]" />
+            {r.assigned_to_email}
+          </span>
+        ) : (
+          <em className="text-slate-400">Unassigned</em>
+        ),
     },
-    { key: "priority", title: "Priority", render: (r) => PRIORITY[r.priority] },
+    { key: "priority", title: "Priority", render: (r) => <Priority value={r.priority} /> },
     {
       key: "escalation_level",
       title: "Esc.",
-      render: (r) => (r.escalation_level ? `L${r.escalation_level}` : "—"),
+      render: (r) =>
+        r.escalation_level ? (
+          <Badge tone="red">L{r.escalation_level}</Badge>
+        ) : (
+          <span className="text-slate-400">—</span>
+        ),
     },
     { key: "next_reminder_at", title: "Next reminder", render: (r) => relative(r.next_reminder_at) },
     { key: "last_note_at", title: "Last note", render: (r) => relative(r.last_note_at) },
@@ -51,9 +112,17 @@ export function FollowUps() {
 
   return (
     <>
-      <PageHeader title="Follow-ups" subtitle="Generated reports that are not paid yet" />
-      <Card>
-        <div className="mb-3 grid gap-3 sm:grid-cols-4">
+      <PageHeader
+        title="Follow-ups"
+        subtitle="Customers whose report is ready but not paid yet. Call or message them, then note what happened."
+        icon={PhoneCall}
+      />
+      <Hint id="followups" title="How to work this list">
+        Click a row to open it. After every call or chat, add a note with the outcome, and schedule a reminder
+        if the customer asks you to call back.
+      </Hint>
+      <Card flush>
+        <Filters>
           <Field label="Show">
             <Select
               value={filters.open}
@@ -101,18 +170,20 @@ export function FollowUps() {
               ]}
             />
           </Field>
-        </div>
-        <ErrorBox error={list.error} />
-        {list.isLoading ? (
-          <Spinner />
-        ) : (
-          <DataTable
-            columns={columns}
-            rows={list.rows}
-            onRowClick={(r) => navigate(`/follow-ups/${r.id}`)}
-            empty="No follow-ups match these filters."
-          />
+        </Filters>
+        {list.error && (
+          <div className="px-4 pt-4 sm:px-5">
+            <ErrorBox error={list.error} />
+          </div>
         )}
+        <DataTable
+          loading={list.isLoading}
+          columns={columns}
+          rows={list.rows}
+          onRowClick={(r) => navigate(`/follow-ups/${r.id}`)}
+          empty="No follow-ups match these filters. Nice — nothing is waiting here."
+          emptyArt="done"
+        />
         <Pagination page={list.page} count={list.count} onPage={list.setPage} />
       </Card>
     </>
@@ -154,60 +225,40 @@ export function FollowUpDetail() {
   return (
     <>
       <PageHeader
+        back={{ to: "/follow-ups", text: "All follow-ups" }}
         title={
           <>
-            Follow-up · <span className="font-mono">{f.report_ref}</span>
+            Follow-up · <span className="mono text-[0.9em]">{f.report_ref}</span>
           </>
         }
-        subtitle={`${f.customer_phone} · ${rupees(f.amount_paise)}`}
+        subtitle={`${f.customer_phone} · ${rupees(f.amount_paise)} to collect`}
+        icon={PhoneCall}
         actions={
-          <>
-            <Link
-              to={`/report-requests/${f.report_request}`}
-              className="text-sm text-brand-600 hover:underline"
-            >
-              Open report request →
-            </Link>
-          </>
+          <Link to={`/report-requests/${f.report_request}`} className={buttonClass({ variant: "secondary" })}>
+            Open report request
+            <ArrowRight className="h-4 w-4" aria-hidden="true" />
+          </Link>
         }
       />
       <ErrorBox error={action.error} />
-      {notice && <p className="mb-3 rounded-md bg-emerald-50 p-2 text-sm text-emerald-700">{notice}</p>}
+      {notice && <Notice onClose={() => setNotice("")}>{notice}</Notice>}
       <div className="grid gap-4 lg:grid-cols-3">
-        <Card title="Status" className="lg:col-span-1">
-          <dl className="space-y-2 text-sm">
-            <div className="flex justify-between">
-              <dt>Status</dt>
-              <dd>
-                <Badge value={f.status} />
-              </dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Priority</dt>
-              <dd>{PRIORITY[f.priority]}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Escalation</dt>
-              <dd>{f.escalation_level ? `Level ${f.escalation_level}` : "None"}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Next reminder</dt>
-              <dd>{dateTime(f.next_reminder_at)}</dd>
-            </div>
-            <div className="flex justify-between">
-              <dt>Created</dt>
-              <dd>{dateTime(f.created_at)}</dd>
-            </div>
-            {f.closed_at && (
-              <div className="flex justify-between">
-                <dt>Closed</dt>
-                <dd>{dateTime(f.closed_at)}</dd>
-              </div>
-            )}
-            {f.close_reason && <p className="text-slate-500">{f.close_reason}</p>}
-          </dl>
+        <Card title="Status" icon={Bell} className="lg:col-span-1">
+          <DetailList
+            rows={[
+              ["Status", <Badge key="s" value={f.status} />],
+              ["Priority", <Priority key="p" value={f.priority} />],
+              ["Escalation", f.escalation_level ? `Level ${f.escalation_level}` : "None"],
+              ["Next reminder", dateTime(f.next_reminder_at)],
+              ["Created", dateTime(f.created_at)],
+              ...(f.closed_at ? [["Closed", dateTime(f.closed_at)]] : []),
+            ]}
+          />
+          {f.close_reason && (
+            <p className="mt-3 rounded-lg bg-slate-50 p-2.5 text-sm text-slate-600">{f.close_reason}</p>
+          )}
           {can("followup.assign") && open && (
-            <div className="mt-4 space-y-3 border-t pt-3">
+            <div className="mt-4 space-y-3 border-t border-slate-100 pt-4">
               <Field label="Assigned to">
                 <Select
                   value={f.assigned_to || ""}
@@ -234,13 +285,17 @@ export function FollowUpDetail() {
             </div>
           )}
           {!can("followup.assign") && (
-            <p className="mt-3 text-sm text-slate-600">Assigned to: {f.assigned_to_email || "nobody"}</p>
+            <p className="mt-4 flex items-center gap-2 border-t border-slate-100 pt-4 text-sm text-slate-600">
+              <UserRound className="h-4 w-4 text-slate-400" aria-hidden="true" />
+              Assigned to: {f.assigned_to_email || "nobody"}
+            </p>
           )}
           {manage && (
-            <div className="mt-4 flex flex-wrap gap-2 border-t pt-3">
+            <div className="mt-4 flex flex-col gap-2 border-t border-slate-100 pt-4">
               {f.status === "open" && (
                 <Button
                   variant="secondary"
+                  icon={PlayCircle}
                   disabled={action.busy}
                   onClick={() => update({ status: "in_progress" })}
                 >
@@ -249,7 +304,8 @@ export function FollowUpDetail() {
               )}
               {can("payment.resend_link") && (
                 <Button
-                  variant="secondary"
+                  variant="success"
+                  icon={Send}
                   disabled={action.busy}
                   onClick={async () => {
                     const link = await action.run(() =>
@@ -261,17 +317,22 @@ export function FollowUpDetail() {
                   Resend payment link
                 </Button>
               )}
-              <Button variant="danger" onClick={() => setClosing("closed_lost")}>
+              <Button variant="ghost-danger" icon={CircleX} onClick={() => setClosing("closed_lost")}>
                 Close…
               </Button>
             </div>
           )}
         </Card>
 
-        <Card title="Notes" className="lg:col-span-2">
+        <Card
+          title="Notes"
+          icon={NotebookPen}
+          description="What was said on each contact"
+          className="lg:col-span-2"
+        >
           {manage && (
             <form
-              className="mb-4 space-y-2"
+              className="mb-5 space-y-3 rounded-xl bg-slate-50 p-3 ring-1 ring-inset ring-slate-200"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if ((await action.run(() => post(`follow-ups/${id}/notes`, note))) !== undefined)
@@ -282,11 +343,13 @@ export function FollowUpDetail() {
                 placeholder="What happened on this contact?"
                 value={note.body}
                 onChange={(e) => setNote({ ...note, body: e.target.value })}
+                aria-label="Note"
                 required
               />
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="w-36">
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-full sm:w-40">
                   <Select
+                    aria-label="Channel"
                     value={note.channel}
                     onChange={(e) => setNote({ ...note, channel: e.target.value })}
                     options={[
@@ -296,8 +359,9 @@ export function FollowUpDetail() {
                     ]}
                   />
                 </div>
-                <div className="w-48">
+                <div className="w-full sm:w-52">
                   <Select
+                    aria-label="Outcome"
                     value={note.outcome}
                     onChange={(e) => setNote({ ...note, outcome: e.target.value })}
                     options={[
@@ -312,7 +376,12 @@ export function FollowUpDetail() {
                     ]}
                   />
                 </div>
-                <Button type="submit" disabled={action.busy || !note.body.trim()}>
+                <Button
+                  type="submit"
+                  icon={NotebookPen}
+                  className="w-full sm:ml-auto sm:w-auto"
+                  disabled={action.busy || !note.body.trim()}
+                >
                   Add note
                 </Button>
               </div>
@@ -321,26 +390,36 @@ export function FollowUpDetail() {
           {notes.isLoading ? (
             <Spinner />
           ) : (notes.data || []).length === 0 ? (
-            <p className="text-sm text-slate-500">No notes yet.</p>
+            <Empty compact art="chat" text="No notes yet. The first call is the most important one!" />
           ) : (
-            <ul className="space-y-3">
-              {notes.data.map((n) => (
-                <li key={n.id} className="rounded-md bg-slate-50 p-3 text-sm">
-                  <p className="whitespace-pre-wrap text-slate-800">{n.body}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {n.author} · {label(n.channel)}
-                    {n.outcome && ` · ${label(n.outcome)}`} · {dateTime(n.created_at)}
-                  </p>
-                </li>
-              ))}
-            </ul>
+            <ol className="relative space-y-4 before:absolute before:bottom-2 before:left-4 before:top-2 before:w-px before:bg-slate-200">
+              {notes.data.map((n) => {
+                const Icon = CHANNEL_ICON[n.channel] || StickyNote;
+                return (
+                  <li key={n.id} className="relative flex gap-3">
+                    <span className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white text-brand-700 ring-1 ring-slate-200">
+                      <Icon className="h-4 w-4" aria-hidden="true" />
+                    </span>
+                    <div className="min-w-0 flex-1 rounded-xl bg-slate-50 p-3 text-sm ring-1 ring-inset ring-slate-100">
+                      <p className="whitespace-pre-wrap text-slate-800">{n.body}</p>
+                      <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-500">
+                        <span className="font-medium text-slate-600">{n.author}</span>
+                        <span>· {label(n.channel)}</span>
+                        {n.outcome && <Badge tone="slate">{label(n.outcome)}</Badge>}
+                        <span>· {dateTime(n.created_at)}</span>
+                      </p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ol>
           )}
         </Card>
 
-        <Card title="Reminders" className="lg:col-span-3">
+        <Card title="Reminders" icon={CalendarClock} className="lg:col-span-3" flush>
           {manage && (
             <form
-              className="mb-3 flex flex-wrap items-end gap-2"
+              className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-4 sm:px-5"
               onSubmit={async (e) => {
                 e.preventDefault();
                 if (
@@ -351,7 +430,7 @@ export function FollowUpDetail() {
                   setWhen("");
               }}
             >
-              <Field label="Schedule a reminder">
+              <Field label="Schedule a reminder" className="w-full sm:w-64">
                 <Input
                   type="datetime-local"
                   value={when}
@@ -359,14 +438,15 @@ export function FollowUpDetail() {
                   required
                 />
               </Field>
-              <Button type="submit" disabled={action.busy || !when}>
+              <Button type="submit" icon={CalendarClock} disabled={action.busy || !when}>
                 Schedule
               </Button>
             </form>
           )}
           <DataTable
             rows={reminders.data || []}
-            empty="No reminders."
+            loading={reminders.isLoading}
+            empty="No reminders scheduled."
             columns={[
               { key: "scheduled_for", title: "When", render: (r) => dateTime(r.scheduled_for) },
               { key: "kind", title: "Kind", render: (r) => label(r.kind) },
@@ -378,7 +458,11 @@ export function FollowUpDetail() {
                 render: (r) =>
                   manage &&
                   r.status === "scheduled" && (
-                    <Button variant="ghost" onClick={() => action.run(() => del(`reminders/${r.id}`))}>
+                    <Button
+                      variant="ghost-danger"
+                      size="sm"
+                      onClick={() => action.run(() => del(`reminders/${r.id}`))}
+                    >
                       Cancel
                     </Button>
                   ),
@@ -391,6 +475,8 @@ export function FollowUpDetail() {
       <Modal
         open={!!closing}
         title="Close follow-up"
+        icon={CircleX}
+        danger
         onClose={() => setClosing(null)}
         footer={
           <>
@@ -400,6 +486,7 @@ export function FollowUpDetail() {
             <Button
               variant="danger"
               disabled={!reason.trim() || action.busy}
+              loading={action.busy}
               onClick={async () => {
                 if (await action.run(() => update({ status: closing, close_reason: reason })))
                   setClosing(null);
@@ -423,7 +510,9 @@ export function FollowUpDetail() {
         <Field label="Reason (required)">
           <Textarea value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
-        <p className="text-xs text-slate-500">Pending reminders are cancelled. This can't be reopened.</p>
+        <Notice tone="warning" className="mb-0">
+          Pending reminders are cancelled. This can't be reopened.
+        </Notice>
       </Modal>
     </>
   );
