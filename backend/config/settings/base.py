@@ -195,6 +195,9 @@ SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = 60 * 60 * 8
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 CSRF_COOKIE_SAMESITE = "Lax"
+# Two-factor sign-in (authenticator app) for Super Admin, Admin and Finance, also on the Django admin.
+# false = password only for everyone; nothing is deleted, so it can be switched back on at any time.
+TWO_FACTOR_REQUIRED = env.bool("TWO_FACTOR_REQUIRED", default=True)
 
 # --- I18N / time: stored in UTC, displayed in IST ---
 LANGUAGE_CODE = "en-in"

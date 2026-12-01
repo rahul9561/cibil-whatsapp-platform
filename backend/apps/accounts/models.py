@@ -60,7 +60,9 @@ class User(AbstractUser):
 
     @property
     def requires_2fa(self) -> bool:
-        return self.role in ROLES_REQUIRING_2FA
+        from django.conf import settings
+
+        return settings.TWO_FACTOR_REQUIRED and self.role in ROLES_REQUIRING_2FA
 
     def has_capability(self, capability: str) -> bool:
         from .capabilities import role_has

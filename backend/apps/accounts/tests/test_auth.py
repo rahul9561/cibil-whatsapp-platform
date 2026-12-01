@@ -48,6 +48,18 @@ def test_agent_without_2fa_is_fully_authenticated(client):
     assert AuditLog.objects.filter(action="auth.login").count() == 1
 
 
+@pytest.mark.parametrize("enrolled", [False, True])
+def test_with_2fa_switched_off_a_password_is_enough_for_every_role(client, settings, enrolled):
+    settings.TWO_FACTOR_REQUIRED = False
+    user = make_user("boss@example.com", role=Role.SUPER_ADMIN)
+    if enrolled:  # a device set up while 2FA was on is ignored, not asked for
+        TOTPDevice.objects.create(user=user, name="phone", confirmed=True)
+    body = login(client, "boss@example.com").json()
+    assert body["fully_authenticated"] is True and body["two_factor"]["required"] is False
+    assert client.get("/protected").status_code == 200
+    assert client.get("/staff-only").status_code == 200
+
+
 def test_wrong_password_and_unknown_user_give_same_error(client):
     make_user()
     bad_pw = login(client, "agent@example.com", "wrong-password")

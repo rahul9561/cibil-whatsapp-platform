@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from django_otp.admin import OTPAdminSite
@@ -5,8 +6,9 @@ from django_otp.admin import OTPAdminSite
 from apps.messaging.webhooks import whatsapp_webhook
 from apps.payments.webhooks import razorpay_webhook
 
-# Django admin requires a 2FA-verified session too; a password alone must never reach customer data.
-admin.site.__class__ = OTPAdminSite
+# Django admin requires a 2FA-verified session too (unless TWO_FACTOR_REQUIRED is switched off).
+if settings.TWO_FACTOR_REQUIRED:
+    admin.site.__class__ = OTPAdminSite
 
 urlpatterns = [
     path("", include("apps.core.urls")),

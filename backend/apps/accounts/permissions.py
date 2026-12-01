@@ -1,3 +1,4 @@
+from django.conf import settings
 from django_otp import user_has_device
 from rest_framework.permissions import BasePermission
 
@@ -9,7 +10,12 @@ def is_verified(user) -> bool:
 
 
 def second_factor_satisfied(request) -> bool:
-    """True if the session has passed 2FA, or 2FA is neither required nor set up for this user."""
+    """True if the session has passed 2FA, or 2FA is neither required nor set up for this user.
+
+    With TWO_FACTOR_REQUIRED off, the password alone is enough for everyone (devices already set up are
+    ignored, so nobody is asked for a code)."""
+    if not settings.TWO_FACTOR_REQUIRED:
+        return True
     user = request.user
     if is_verified(user):
         return True
