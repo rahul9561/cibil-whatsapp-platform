@@ -17,6 +17,7 @@ CAPABILITIES: dict[str, frozenset[str]] = {
     "report.download": frozenset({SA, A}),
     "payment.view": ALL,
     "payment.resend_link": frozenset({SA, A, AG}),
+    "payment.record_manual": frozenset({SA, A}),  # paid outside Razorpay: starts the report
     "message.send": frozenset({SA, A, AG}),
     "followup.view": frozenset({SA, A, AG, AUD}),
     "followup.manage": frozenset({SA, A, AG}),  # notes, reminders, status

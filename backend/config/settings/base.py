@@ -164,6 +164,9 @@ ALLOW_MOCK_ADAPTERS = env.bool("ALLOW_MOCK_ADAPTERS", default=False)
 
 # --- Business rules (ARCHITECTURE §15 open question 2/5: confirm values before go-live) ---
 REPORT_PRICE_PAISE = env.int("REPORT_PRICE_PAISE", default=0)  # 0 = not configured; requests refuse to start
+# Take the fee first and only then ask the bureau for the report (providers without their own OTP).
+# false = the old order: report first, payment link after it.
+PAYMENT_BEFORE_REPORT = env.bool("PAYMENT_BEFORE_REPORT", default=True)
 REPORT_VALIDITY_DAYS = env.int("REPORT_VALIDITY_DAYS", default=7)
 REPORT_PDF_RETENTION_DAYS = env.int("REPORT_PDF_RETENTION_DAYS", default=30)
 OTP_MAX_ATTEMPTS = env.int("OTP_MAX_ATTEMPTS", default=3)

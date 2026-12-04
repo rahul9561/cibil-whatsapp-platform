@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
   Ban,
+  BadgeIndianRupee,
   FileDown,
   FileText,
   Hash,
@@ -44,6 +45,7 @@ const REPORT_STATUSES = [
   "draft",
   "consented",
   "otp_sent",
+  "awaiting_payment",
   "otp_verified",
   "fetching",
   "generated",
@@ -64,6 +66,22 @@ function PaymentBadge({ status }) {
   );
 }
 
+// "Awaiting payment" belongs to the payment; the report itself is not generated yet, or being prepared once paid.
+function ReportBadge({ request: r }) {
+  if (r.report_status !== "awaiting_payment") return <Badge value={r.report_status} />;
+  return r.payment_status === "paid" ? (
+    <Badge tone="blue">Preparing report</Badge>
+  ) : (
+    <Badge tone="slate">Not generated yet</Badge>
+  );
+}
+
+// Paid but not sent yet: the report is being generated and delivered in the background.
+const onItsWay = (r) =>
+  r?.payment_status === "paid" &&
+  ["awaiting_payment", "fetching", "generated"].includes(r.report_status) &&
+  ["not_delivered", "queued"].includes(r.delivery_status);
+
 export function ReportRequests() {
   const navigate = useNavigate();
   const list = useList("report-requests");
@@ -76,7 +94,7 @@ export function ReportRequests() {
     },
     { key: "report_type", title: "Bureau", render: (r) => <ReportTypeBadge type={r.report_type} /> },
     { key: "customer_phone", title: "Customer" },
-    { key: "report_status", title: "Report", render: (r) => <Badge value={r.report_status} /> },
+    { key: "report_status", title: "Report", render: (r) => <ReportBadge request={r} /> },
     { key: "payment_status", title: "Payment", render: (r) => <PaymentBadge status={r.payment_status} /> },
     { key: "delivery_status", title: "Delivery", render: (r) => <Badge value={r.delivery_status} /> },
     { key: "price_paise", title: "Price", render: (r) => rupees(r.price_paise) },
@@ -112,7 +130,7 @@ export function ReportRequests() {
               onChange={(e) => setFilter("unpaid", e.target.value)}
               options={[
                 ["", "Any"],
-                ["true", "Generated, unpaid"],
+                ["true", "Awaiting payment"],
                 ["false", "Paid"],
               ]}
             />
@@ -146,12 +164,75 @@ export function ReportRequests() {
   );
 }
 
+const MANUAL_METHODS = [
+  ["upi", "UPI"],
+  ["cash", "Cash"],
+  ["bank_transfer", "Bank transfer"],
+  ["other", "Other"],
+];
+
+function MarkPaidModal({ request, open, onClose, onDone }) {
+  const action = useAction(["report-requests", "follow-ups", "payments"]);
+  const [method, setMethod] = useState("upi");
+  const [reference, setReference] = useState("");
+  const close = () => {
+    action.clearError();
+    onClose();
+  };
+  return (
+    <Modal
+      open={open}
+      title={`Mark ${rupees(request.price_paise)} as paid?`}
+      icon={BadgeIndianRupee}
+      onClose={close}
+      footer={
+        <>
+          <Button variant="secondary" onClick={close}>
+            Back
+          </Button>
+          <Button
+            variant="success"
+            disabled={reference.trim().length < 3 || action.busy}
+            loading={action.busy}
+            onClick={async () => {
+              const body = { method, reference: reference.trim() };
+              if (await action.run(() => post(`report-requests/${request.id}/manual-payment`, body))) {
+                setReference("");
+                onDone();
+              }
+            }}
+          >
+            Mark as paid
+          </Button>
+        </>
+      }
+    >
+      <Notice tone="warning" className="mb-0">
+        Only do this once you have received the money. The report is sent to the customer straight away, and
+        the Razorpay link stops working.
+      </Notice>
+      <Field label="Paid by">
+        <Select value={method} onChange={(e) => setMethod(e.target.value)} options={MANUAL_METHODS} />
+      </Field>
+      <Field label={method === "cash" ? "Receipt number or who received it" : "UTR / transaction number"}>
+        <Input value={reference} maxLength={64} onChange={(e) => setReference(e.target.value)} />
+      </Field>
+      <ErrorBox error={action.error} />
+    </Modal>
+  );
+}
+
 export function ReportRequestDetail() {
   const { id } = useParams();
   const { can } = useAuth();
-  const q = useQuery({ queryKey: ["report-requests", id], queryFn: () => get(`report-requests/${id}`) });
+  const q = useQuery({
+    queryKey: ["report-requests", id],
+    queryFn: () => get(`report-requests/${id}`),
+    refetchInterval: (query) => (onItsWay(query.state.data) ? 5000 : false),
+  });
   const action = useAction(["report-requests", "follow-ups"]);
   const [cancelling, setCancelling] = useState(false);
+  const [markingPaid, setMarkingPaid] = useState(false);
   const [reason, setReason] = useState("");
   const [notice, setNotice] = useState("");
 
@@ -159,8 +240,10 @@ export function ReportRequestDetail() {
   if (q.error) return <ErrorBox error={q.error} />;
   const r = q.data;
   const cancellable =
-    ["draft", "consented", "otp_sent", "otp_verified", "generated"].includes(r.report_status) &&
-    r.payment_status !== "paid";
+    ["draft", "consented", "awaiting_payment", "otp_sent", "otp_verified", "generated"].includes(
+      r.report_status,
+    ) && r.payment_status !== "paid";
+  const payable = ["awaiting_payment", "generated"].includes(r.report_status) && r.payment_status !== "paid";
 
   const rows = [
     [
@@ -170,7 +253,7 @@ export function ReportRequestDetail() {
       </Link>,
     ],
     ["Bureau", <ReportTypeBadge key="t" type={r.report_type} />],
-    ["Report", <Badge key="r" value={r.report_status} />],
+    ["Report", <ReportBadge key="r" request={r} />],
     ["Payment", <PaymentBadge key="p" status={r.payment_status} />],
     ["Delivery", <Badge key="d" value={r.delivery_status} />],
     ["Price", rupees(r.price_paise)],
@@ -190,7 +273,7 @@ export function ReportRequestDetail() {
         subtitle={
           <span className="inline-flex flex-wrap items-center gap-2">
             <ReportTypeBadge type={r.report_type} />
-            <Badge value={r.report_status} />
+            <ReportBadge request={r} />
             <PaymentBadge status={r.payment_status} />
           </span>
         }
@@ -210,7 +293,12 @@ export function ReportRequestDetail() {
                 Retry stuck step
               </Button>
             )}
-            {can("payment.resend_link") && r.report_status === "generated" && r.payment_status !== "paid" && (
+            {can("payment.record_manual") && payable && (
+              <Button variant="secondary" icon={BadgeIndianRupee} onClick={() => setMarkingPaid(true)}>
+                Mark as paid
+              </Button>
+            )}
+            {can("payment.resend_link") && payable && (
               <Button
                 variant="success"
                 icon={Send}
@@ -270,7 +358,7 @@ export function ReportRequestDetail() {
         <Card title="Payment links" icon={Link2} className="lg:col-span-2" flush>
           <DataTable
             rows={r.payment_links}
-            empty="No payment link yet. One is created when the report is ready."
+            empty="No payment link yet. One is created once the customer has confirmed their details."
             columns={[
               {
                 key: "reference_id",
@@ -286,6 +374,15 @@ export function ReportRequestDetail() {
           />
         </Card>
       </div>
+      <MarkPaidModal
+        request={r}
+        open={markingPaid}
+        onClose={() => setMarkingPaid(false)}
+        onDone={() => {
+          setMarkingPaid(false);
+          setNotice("Payment recorded. The report is being prepared and will be sent to the customer.");
+        }}
+      />
       <Modal
         open={cancelling}
         title="Cancel this request?"

@@ -263,6 +263,31 @@ class ReportService:
                 _system("report.otp_checked", req, outcome=str(outcome), attempt=req.otp_attempts)
         return outcome
 
+    # -- payment before the report -------------------------------------------------------------------
+
+    def pays_first(self, req) -> bool:
+        """Is the fee taken before the bureau is asked? Providers with their own OTP keep the old order: the
+        OTP session would expire while the customer pays."""
+        return settings.PAYMENT_BEFORE_REPORT and not self.provider_for(req).requires_otp
+
+    def await_payment(self, request_id) -> str:
+        """Details confirmed: wait for the payment. Returns the resulting report status. Requests the misuse
+        guard would refuse are refused here, before any money is taken."""
+        with transaction.atomic():
+            req = ReportRequest.objects.select_for_update().get(pk=request_id)
+            if req.report_status != ReportStatus.CONSENTED:
+                return req.report_status  # already waiting or further on: idempotent
+            blocked = self._pan_guard(req)
+            if blocked:
+                req.transition_to(ReportStatus.FAILED, failure_code=blocked)
+                _system("report.blocked", req, code=blocked)
+            else:
+                req.transition_to(ReportStatus.AWAITING_PAYMENT)
+                req.expires_at = timezone.now() + timedelta(days=settings.REPORT_VALIDITY_DAYS)
+                _system("report.awaiting_payment", req)
+            req.save()
+            return req.report_status
+
     # -- fetch ---------------------------------------------------------------------------------------
 
     def fetch_report(self, request_id) -> str:
@@ -274,8 +299,13 @@ class ReportService:
                     return req.report_status  # already done: idempotent
                 provider = self.provider_for(req)
                 direct = not provider.requires_otp
+                prepaid = req.report_status == ReportStatus.AWAITING_PAYMENT
+                if prepaid and not req.payment_links.filter(status=PaymentLinkStatus.PAID).exists():
+                    raise NotPaid()
                 claimable = ReportStatus.CONSENTED if direct else ReportStatus.OTP_VERIFIED
-                if req.report_status == claimable:
+                if req.report_status == ReportStatus.CONSENTED and self.pays_first(req):
+                    raise NotPaid()  # nothing is pulled from the bureau before the payment
+                if prepaid or req.report_status == claimable:
                     blocked = self._pan_guard(req) if direct else ""
                     if blocked:
                         req.transition_to(ReportStatus.FAILED, failure_code=blocked)

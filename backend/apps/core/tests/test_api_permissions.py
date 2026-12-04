@@ -87,6 +87,12 @@ def test_write_matrix(role):
             {"email": "new@example.com", "role": "agent", "password": "a-long-password-123"},
         ),
         ("report.manage", "post", f"/api/v1/report-requests/{unpaid.pk}/cancel", {"reason": "test"}),
+        (
+            "payment.record_manual",
+            "post",
+            f"/api/v1/report-requests/{unpaid.pk}/manual-payment",
+            {"method": "cash", "reference": "Receipt 1"},
+        ),
     ]
     for cap, method, url, body in actions:
         resp = getattr(client, method)(url, body, **j) if body is not None else getattr(client, method)(url)

@@ -82,6 +82,19 @@ class PaymentStatus(models.TextChoices):
     REFUNDED = "refunded", "Refunded"
 
 
+class ManualMethod(models.TextChoices):
+    """How a payment outside Razorpay was made (recorded by an admin)."""
+
+    CASH = "cash", "Cash"
+    UPI = "upi", "UPI"
+    BANK_TRANSFER = "bank_transfer", "Bank transfer"
+    OTHER = "other", "Other"
+
+
+# Payments recorded by staff have no Razorpay id; ours starts with this.
+MANUAL_PREFIX = "manual_"
+
+
 class Payment(UUIDModel):
     payment_link = models.ForeignKey(PaymentLink, on_delete=models.PROTECT, related_name="payments")
     razorpay_payment_id = models.CharField(max_length=64, unique=True)
@@ -90,6 +103,11 @@ class Payment(UUIDModel):
     amount_refunded_paise = models.PositiveIntegerField(default=0)
     currency = models.CharField(max_length=3, default="INR")
     method = models.CharField(max_length=32, blank=True)
+    # Payments outside Razorpay only: UTR / receipt number, and who recorded it.
+    reference = models.CharField(max_length=64, blank=True, db_index=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
+    )
     status = models.CharField(max_length=20, choices=PaymentStatus.choices, db_index=True)
     captured_at = models.DateTimeField(null=True, blank=True)
     error_code = models.CharField(max_length=64, blank=True)
@@ -108,6 +126,10 @@ class Payment(UUIDModel):
 
     def __str__(self) -> str:
         return self.razorpay_payment_id
+
+    @property
+    def is_manual(self) -> bool:
+        return self.razorpay_payment_id.startswith(MANUAL_PREFIX)
 
     @property
     def refundable_paise(self) -> int:
@@ -131,7 +153,14 @@ class Refund(UUIDModel):
     status = models.CharField(
         max_length=20, choices=RefundStatus.choices, default=RefundStatus.REQUESTED, db_index=True
     )
-    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="+",
+        help_text="Null when requested by the system (paid, but no report could be provided)",
+    )
     approved_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )

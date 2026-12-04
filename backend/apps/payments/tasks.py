@@ -12,7 +12,7 @@ from apps.core.integrations import IntegrationError
 from apps.core.models import WebhookEvent, WebhookProcessingStatus
 from apps.core.tasks import run_with_retries
 from apps.followups.services import FollowUpService
-from apps.reports.models import ReportRequest
+from apps.reports.models import TERMINAL_REPORT_STATUSES, ReportRequest, ReportStatus
 
 from .models import PaymentLink, PaymentLinkStatus, Refund
 from .services import LinkLookupFailed, PaymentService, RefundService
@@ -23,20 +23,29 @@ MAX_WEBHOOK_ATTEMPTS = 10
 
 
 def after_paid(link: PaymentLink) -> str:
-    """Shared by webhook, confirm task and reconciliation: close the follow-up and deliver the report."""
+    """Shared by webhook, confirm task and reconciliation: close the follow-up, then generate the report (paid
+    first) or deliver it (already generated). Safe to run twice for the same payment."""
     if link is None or link.status != PaymentLinkStatus.PAID:
         return "not_paid"
     req = ReportRequest.objects.get(pk=link.report_request_id)
     FollowUpService().close_paid(req)
-    from apps.reports.tasks import deliver_report_task
+    from apps.conversations.notify import payment_received
+    from apps.reports.tasks import deliver_report_task, fetch_report_task
 
-    deliver_report_task.delay(str(req.pk))
+    if req.report_status == ReportStatus.AWAITING_PAYMENT:
+        payment_received(req.pk)
+        fetch_report_task.delay(str(req.pk))
+    elif req.report_status in TERMINAL_REPORT_STATUSES:
+        # Paid just as the request was cancelled or expired, or the report failed: give the money back.
+        RefundService().request_for_missing_report(req.pk)
+    elif req.report_status != ReportStatus.FETCHING:  # fetching: that task delivers the report itself
+        deliver_report_task.delay(str(req.pk))
     return "paid"
 
 
 @shared_task(bind=True, max_retries=5, name="payments.create_payment_link")
 def create_payment_link_task(self, request_id: str):
-    """GENERATED report -> payment link -> follow-up opened -> link sent on WhatsApp."""
+    """Payable request -> payment link -> follow-up opened -> link sent on WhatsApp."""
 
     def run():
         service = PaymentService()

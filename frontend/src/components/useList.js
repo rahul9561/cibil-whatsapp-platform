@@ -20,8 +20,11 @@ export function useList(path, defaults = {}, privateParams = {}) {
   const setFilters = (changes) => {
     const next = new URLSearchParams(params);
     Object.entries(changes).forEach(([key, value]) => {
-      if (value === "" || value === undefined || value === null) next.delete(key);
-      else next.set(key, value);
+      if (value !== "" && value !== undefined && value !== null) next.set(key, value);
+      // "Any" for a filter with a default stays in the URL as an empty value: deleting it would bring the
+      // default back. Empty values are not sent to the API.
+      else if (defaults[key]) next.set(key, "");
+      else next.delete(key);
     });
     next.delete("page");
     setParams(next, { replace: true });

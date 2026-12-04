@@ -16,6 +16,7 @@ from apps.core.middleware import request_id_var
         ("wa 919876543210", "wa [PHONE]"),
         ("mail a.b+c@example.co.in", "mail [EMAIL]"),
         ("uid 1234 5678 9012", "uid [AADHAAR]"),
+        ("id 81c71122-70c9-4368-9477-650012345678", "id 81c71122-70c9-4368-9477-650012345678"),
         ("order 12345 amount 49900", "order 12345 amount 49900"),  # ordinary numbers untouched
     ],
 )

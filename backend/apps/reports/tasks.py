@@ -39,12 +39,18 @@ def fetch_report_task(self, request_id: str):
     if status is None:  # gave up after retries: the request is now FAILED
         status = ReportRequest.objects.get(pk=request_id).report_status
     from apps.conversations.notify import report_outcome
+    from apps.payments.models import PaymentLink, PaymentLinkStatus
 
+    paid = PaymentLink.objects.filter(report_request_id=request_id, status=PaymentLinkStatus.PAID).exists()
+    if paid and status in {ReportStatus.FAILED, ReportStatus.NO_HIT}:
+        from apps.payments.services import RefundService
+
+        RefundService().request_for_missing_report(request_id)  # before the customer is told about it
     report_outcome(request_id)
     if status == ReportStatus.GENERATED:
         from apps.payments.tasks import create_payment_link_task
 
-        create_payment_link_task.delay(str(request_id))
+        (deliver_report_task if paid else create_payment_link_task).delay(str(request_id))
     return status
 
 

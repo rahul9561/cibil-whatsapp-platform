@@ -20,7 +20,7 @@ from apps.audit.models import ActorType
 from apps.core.integrations import PermanentError
 from apps.core.tasks import run_with_retries
 from apps.payments.models import PaymentLinkStatus
-from apps.reports.models import ReportStatus
+from apps.reports.models import PAYABLE_STATUSES
 
 from .models import OPEN_FOLLOWUP_STATUSES, FollowUp, FollowUpStatus, Priority, Reminder, ReminderStatus
 
@@ -85,9 +85,7 @@ def send_reminder(reminder_id) -> str:
             return _skip(reminder, "paid")
         if req.customer.is_opted_out:
             return _skip(reminder, "opted_out")
-        if req.report_status != ReportStatus.GENERATED or (
-            req.expires_at and req.expires_at <= timezone.now()
-        ):
+        if req.report_status not in PAYABLE_STATUSES or (req.expires_at and req.expires_at <= timezone.now()):
             return _skip(reminder, "report_not_payable")
 
     service = PaymentService()

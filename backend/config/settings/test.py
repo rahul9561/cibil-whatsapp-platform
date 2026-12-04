@@ -38,6 +38,9 @@ CREDIT_PROVIDER = "mock"
 PAYMENT_GATEWAY = "mock"
 WHATSAPP_GATEWAY = "mock"
 REPORT_PRICE_PAISE = 9900
+# Most flow tests cover fetching and paying separately in the report-first order; test_pay_first.py covers
+# the default (payment first).
+PAYMENT_BEFORE_REPORT = False
 ALLOW_MOCK_ADAPTERS = True
 
 # Tests always use their own fixed keys, even when real ones are in the environment (e.g. in the container).

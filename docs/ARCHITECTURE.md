@@ -593,6 +593,6 @@ Timezone: store UTC, display `Asia/Kolkata`.
 | 3 | Razorpay account (test keys + webhook secret)? | Phase 6 live test |
 | 4 | WhatsApp Business Account, phone number ID, app secret, approved templates (consent, payment link, reminders, document delivery)? | Phase 7 live test |
 | 5 | Report validity window and PDF retention period? | Phase 3 settings |
-| 6 | Pull-before-pay (as specified) vs pay-before-pull? | Flag default |
+| 6 | Pull-before-pay vs pay-before-pull? | Decided: pay first (`PAYMENT_BEFORE_REPORT`) |
 | 7 | Domain name and VPS specs? | Phase 10 |
 | 8 | Languages for the bot (English / Hindi / regional)? | Phase 7 copy |

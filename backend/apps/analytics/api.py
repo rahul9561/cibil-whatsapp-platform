@@ -23,7 +23,7 @@ from apps.accounts.permissions import require
 from apps.core.api import is_agent
 from apps.followups.models import OPEN_FOLLOWUP_STATUSES, FollowUp, FollowUpStatus
 from apps.payments.models import Payment, PaymentLink, PaymentLinkStatus, PaymentStatus, Refund, RefundStatus
-from apps.reports.models import DeliveryStatus, ReportRequest, ReportStatus
+from apps.reports.models import PAYABLE_STATUSES, DeliveryStatus, ReportRequest, ReportStatus
 
 MAX_RANGE_DAYS = 366
 
@@ -63,7 +63,7 @@ class DashboardSummaryView(APIView):
             status__in=[PaymentStatus.CAPTURED, PaymentStatus.PARTIALLY_REFUNDED, PaymentStatus.REFUNDED],
         )
         unpaid = ReportRequest.objects.annotate(_paid=_paid_exists()).filter(
-            report_status=ReportStatus.GENERATED, _paid=False
+            report_status__in=PAYABLE_STATUSES, _paid=False
         )
         followups = FollowUp.objects.filter(status__in=[s.value for s in OPEN_FOLLOWUP_STATUSES])
         if is_agent(request.user):
@@ -129,8 +129,8 @@ class FunnelView(APIView):
                 )
                 | Q(generated_at__isnull=False),
             ),
-            generated=Count("id", filter=Q(generated_at__isnull=False)),
             paid=Count("id", filter=Q(_paid=True)),
+            generated=Count("id", filter=Q(generated_at__isnull=False)),
             delivered=Count(
                 "id",
                 filter=Q(

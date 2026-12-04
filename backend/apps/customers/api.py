@@ -17,7 +17,7 @@ from apps.followups.models import FollowUpNote
 from apps.messaging.models import MessageLog
 from apps.messaging.services import MessagingService
 from apps.payments.services import PaymentService
-from apps.reports.models import ReportRequest, ReportStatus
+from apps.reports.models import PAYABLE_STATUSES, ReportRequest
 
 from .models import Customer
 from .pii import PiiAuditMixin
@@ -243,8 +243,8 @@ class CustomerViewSet(
     @staticmethod
     def _send_payment_template(request, open_request, template_key):
         """Reuse (or create) the payment link and send it exactly as the automatic flow does."""
-        if open_request is None or open_request.report_status != ReportStatus.GENERATED:
-            raise Conflict("This customer has no generated report awaiting payment.")
+        if open_request is None or open_request.report_status not in PAYABLE_STATUSES:
+            raise Conflict("This customer has no report awaiting payment.")
         service = PaymentService()
         link = service.get_or_create_link(open_request.pk, created_by=request.user)
         return service.send_link(link, sent_by=request.user, is_reminder=template_key == "payment_reminder")

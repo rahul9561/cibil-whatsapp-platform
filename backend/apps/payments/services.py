@@ -1,12 +1,14 @@
 """Payment links and payment confirmation (ARCHITECTURE §6.1).
 
 Rules:
-- A link is created only for a GENERATED report, reusing the open link when it is still valid.
+- A link is created only for a payable request (waiting for payment, or report GENERATED), reusing the open
+  link when it is still valid.
 - A payment is accepted only after re-fetching the link from the gateway and checking reference, status,
   currency and amount. A webhook body on its own is never trusted.
 - Everything is idempotent: confirming twice, or re-running after a crash, changes nothing.
 """
 
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
@@ -19,10 +21,18 @@ from apps.audit.models import ActorType
 from apps.conversations.i18n import copy_for
 from apps.core.integrations import PermanentError
 from apps.messaging.services import MessagingService
-from apps.reports.models import ReportRequest, ReportStatus
+from apps.reports.models import PAYABLE_STATUSES, ReportRequest, ReportStatus
 
 from .gateway import get_payment_gateway
-from .models import Payment, PaymentLink, PaymentLinkStatus, PaymentStatus
+from .models import (
+    MANUAL_PREFIX,
+    ManualMethod,
+    Payment,
+    PaymentLink,
+    PaymentLinkStatus,
+    PaymentStatus,
+    Refund,
+)
 
 # Don't hand a customer a link that dies before they can reasonably pay.
 MIN_REMAINING_VALIDITY = timedelta(hours=1)
@@ -66,7 +76,7 @@ class PaymentService:
         to_cancel = None
         with transaction.atomic():
             req = ReportRequest.objects.select_for_update().get(pk=report_request_id)
-            if req.report_status != ReportStatus.GENERATED:
+            if req.report_status not in PAYABLE_STATUSES:
                 raise NotPayable(req.report_status)
             if req.payment_links.filter(status=PaymentLinkStatus.PAID).exists():
                 raise NotPayable("already_paid")
@@ -133,12 +143,14 @@ class PaymentService:
         """Send (or resend) the link on WhatsApp. Each send has its own idempotency key."""
         req = link.report_request
         amount = format_rupees(link.amount_paise)
+        t = copy_for(req.customer.language)
+        pay_first = req.report_status == ReportStatus.AWAITING_PAYMENT
+        text = t.PAY_FIRST_LINK if pay_first else t.PAYMENT_LINK_TEXT
         msg = self.messaging.send(
             req.customer,
-            text=copy_for(req.customer.language).PAYMENT_LINK_TEXT.format(
-                ref=req.public_ref, amount=amount, url=link.short_url
-            ),
-            template_key="payment_reminder" if is_reminder else "payment_link",
+            text=text.format(ref=req.public_ref, amount=amount, url=link.short_url),
+            # The payment_link template says the report is ready, so it is only used when that is true.
+            template_key="payment_reminder" if is_reminder or pay_first else "payment_link",
             template_params=[req.public_ref, amount, link.short_url],
             idempotency_key=f"paylink:{link.pk}:{link.sent_count + 1}",
             related_request=req,
@@ -261,6 +273,77 @@ class PaymentService:
                 )
         return link
 
+    def record_manual_payment(
+        self, report_request_id, *, method: str, reference: str, by_user
+    ) -> PaymentLink:
+        """An admin confirms money received outside Razorpay (cash, UPI, bank transfer). Recorded like any
+        other payment, so revenue, refunds and delivery work the same. Open Razorpay links are closed first so
+        the customer can't pay twice; if one is already paid, that payment is returned instead."""
+        reference = reference.strip()
+        req = ReportRequest.objects.get(pk=report_request_id)
+        if req.report_status not in PAYABLE_STATUSES:
+            raise NotPayable(req.report_status)
+        # Cash has no unique number ("received by ..."); a UTR or transfer number can only be used once.
+        if method != ManualMethod.CASH and Payment.objects.filter(reference__iexact=reference).exists():
+            raise NotPayable("reference_already_used")
+        for open_link in req.payment_links.filter(status=PaymentLinkStatus.ACTIVE):
+            try:
+                synced = self.sync_link(open_link.razorpay_link_id)
+            except LinkLookupFailed as exc:
+                if exc.code != "link_not_found":  # unknown to Razorpay: it can't be paid
+                    raise
+                continue
+            if synced.status == PaymentLinkStatus.PAID:
+                return synced
+            self.gw.cancel_payment_link(open_link.razorpay_link_id)
+
+        now = timezone.now()
+        with transaction.atomic():
+            req = ReportRequest.objects.select_for_update().get(pk=report_request_id)
+            if req.report_status not in PAYABLE_STATUSES:
+                raise NotPayable(req.report_status)
+            if req.payment_links.filter(status=PaymentLinkStatus.PAID).exists():
+                raise NotPayable("already_paid")
+            for open_link in req.payment_links.filter(
+                status__in=[PaymentLinkStatus.PENDING, PaymentLinkStatus.ACTIVE]
+            ):
+                open_link.status = PaymentLinkStatus.CANCELLED
+                open_link.save(update_fields=["status"])
+            attempt = (req.payment_links.aggregate(m=Max("attempt"))["m"] or 0) + 1
+            link = PaymentLink.objects.create(
+                report_request=req,
+                attempt=attempt,
+                reference_id=f"{req.public_ref}-{attempt}",
+                amount_paise=req.price_paise,
+                currency=req.currency,
+                status=PaymentLinkStatus.PAID,
+                paid_at=now,
+                created_by=by_user,
+            )
+            payment = Payment.objects.create(
+                payment_link=link,
+                razorpay_payment_id=f"{MANUAL_PREFIX}{uuid.uuid4().hex}",
+                amount_paise=req.price_paise,
+                currency=req.currency,
+                method=method,
+                reference=reference,
+                recorded_by=by_user,
+                status=PaymentStatus.CAPTURED,
+                captured_at=now,
+            )
+            audit.record(
+                "payment.recorded_manually",
+                actor=by_user,
+                obj=link,
+                changes={
+                    "report_request": req.public_ref,
+                    "amount_paise": req.price_paise,
+                    "method": method,
+                    "payment": payment.razorpay_payment_id,
+                },
+            )
+        return link
+
 
 # -- refunds (request -> four-eyes approval -> gateway) ------------------------------------------------
 
@@ -278,8 +361,6 @@ class RefundService:
         self.gw = gateway or get_payment_gateway()
 
     def request(self, payment_id, *, amount_paise: int, reason: str, by_user):
-        from .models import Refund
-
         with transaction.atomic():
             payment = Payment.objects.select_for_update().get(pk=payment_id)
             if payment.status not in {PaymentStatus.CAPTURED, PaymentStatus.PARTIALLY_REFUNDED}:
@@ -300,8 +381,35 @@ class RefundService:
             )
         return refund
 
+    def request_for_missing_report(self, report_request_id) -> int:
+        """Paid, but there is no report to send: open a refund request for each payment. Staff approve it as
+        usual, so no money moves on its own. Idempotent: a payment that already has a refund is left alone."""
+        created = 0
+        with transaction.atomic():
+            req = ReportRequest.objects.get(pk=report_request_id)
+            payments = Payment.objects.select_for_update().filter(
+                payment_link__report_request=req,
+                status__in=[PaymentStatus.CAPTURED, PaymentStatus.PARTIALLY_REFUNDED],
+            )
+            for payment in payments:
+                if payment.refunds.exists() or payment.refundable_paise <= 0:
+                    continue
+                refund = Refund.objects.create(
+                    payment=payment,
+                    amount_paise=payment.refundable_paise,
+                    reason=f"Paid but no report ({req.failure_code or req.report_status}): {req.public_ref}",
+                )
+                audit.record(
+                    "refund.requested",
+                    actor_type=ActorType.SYSTEM,
+                    obj=refund,
+                    changes={"amount_paise": refund.amount_paise, "payment": payment.razorpay_payment_id},
+                )
+                created += 1
+        return created
+
     def decide(self, refund_id, *, approve: bool, by_user, note: str = ""):
-        from .models import Refund, RefundStatus
+        from .models import RefundStatus
 
         with transaction.atomic():
             refund = Refund.objects.select_for_update().get(pk=refund_id)
@@ -328,7 +436,7 @@ class RefundService:
         A retry after an ambiguous failure (timeout) first asks the gateway whether our refund already
         exists, so a customer is never refunded twice.
         """
-        from .models import Refund, RefundStatus
+        from .models import RefundStatus
 
         with transaction.atomic():
             refund = Refund.objects.select_for_update().select_related("payment").get(pk=refund_id)
@@ -337,6 +445,8 @@ class RefundService:
                 refund.save(update_fields=["status", "updated_at"])
             elif refund.status != RefundStatus.PROCESSING or refund.razorpay_refund_id:
                 return refund  # done, failed, or already submitted (webhook will finish it)
+        if refund.payment.is_manual:  # Razorpay never had this money: staff hand it back, we only record it
+            return self.apply_gateway_status(refund.pk, f"{MANUAL_PREFIX}{refund.pk.hex}", "processed")
         payment_id, reference = refund.payment.razorpay_payment_id, str(refund.pk)
         try:
             result = self.gw.find_refund(payment_id, reference) or self.gw.create_refund(
@@ -350,7 +460,7 @@ class RefundService:
 
     def apply_gateway_status(self, refund_pk, razorpay_refund_id: str, gateway_status: str):
         """Record the gateway's view of a refund (from the API response or a refund.* webhook). Idempotent."""
-        from .models import Refund, RefundStatus
+        from .models import RefundStatus
 
         with transaction.atomic():
             refund = Refund.objects.select_for_update().get(pk=refund_pk)

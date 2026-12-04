@@ -31,7 +31,13 @@ from apps.messaging.models import OTP_PLACEHOLDER, Direction, MessageLog, Messag
 from apps.messaging.services import MessagingService
 from apps.payments.models import PaymentLinkStatus
 from apps.payments.services import PaymentService, format_rupees
-from apps.reports.models import InvalidTransition, ReportRequest, ReportStatus, ReportType
+from apps.reports.models import (
+    PAYABLE_STATUSES,
+    InvalidTransition,
+    ReportRequest,
+    ReportStatus,
+    ReportType,
+)
 from apps.reports.providers import enabled_report_types, get_prefill_provider
 from apps.reports.providers.base import VerifyOutcome
 from apps.reports.services import OtpResendLimit, PrefillLimitReached, ReportService
@@ -99,7 +105,12 @@ ALT_MOBILE_MAX_TRIES = 2
 RESET_COMMANDS = {"RESET", "RESET CHAT", "RESTART", "START OVER", "STARTOVER", "NEW CHAT"}
 RESET_BUTTON_ID = "reset"
 # Only requests that haven't reached the bureau yet are thrown away by a reset.
-RESETTABLE = {ReportStatus.DRAFT, ReportStatus.CONSENTED, ReportStatus.OTP_SENT}
+RESETTABLE = {
+    ReportStatus.DRAFT,
+    ReportStatus.CONSENTED,
+    ReportStatus.AWAITING_PAYMENT,  # refused once paid (ReportService.close)
+    ReportStatus.OTP_SENT,
+}
 ALT_MOBILE_PURPOSE = "conversation.alt_mobile"
 
 
@@ -387,7 +398,7 @@ class Bot:
         elif status in {ReportStatus.OTP_VERIFIED, ReportStatus.FETCHING}:
             self.go(S.FETCHING_REPORT)
             self.say(self.t.STILL_FETCHING)
-        elif status == ReportStatus.GENERATED:
+        elif status in PAYABLE_STATUSES:
             if req.payment_links.filter(status=PaymentLinkStatus.PAID).exists():
                 self.say(self.t.PAYMENT_RECEIVED)  # paid, delivery in progress: never ask for payment again
                 return
@@ -633,12 +644,17 @@ class Bot:
             verification = self.t.CONSENT_DIRECT_LINE.format(mobile=self.customer.masked_phone)
         else:
             verification = self.t.CONSENT_OTP_LINE
+        pay_first = direct and settings.PAYMENT_BEFORE_REPORT
+        payment = self.t.CONSENT_PAY_FIRST if pay_first else self.t.CONSENT_PAY_AFTER
+        price = self.request.price_paise if self.request else settings.REPORT_PRICE_PAISE
         text = self.t.CONSENT_TEXT.format(
             verification=verification,
-            price=format_rupees(self.request.price_paise if self.request else settings.REPORT_PRICE_PAISE),
+            payment=payment.format(price=format_rupees(price)),
             retention=settings.REPORT_PDF_RETENTION_DAYS,
         )
         flavour = "prefill" if prefill else "direct" if direct else "otp"
+        if pay_first:
+            flavour += "-prepaid"
         # The exact text differs per language, so the version names it (English keeps its old names).
         lang = "" if self.t.language == "en" else f"-{self.t.language}"
         return f"{self.t.CONSENT_VERSION}-{flavour}{lang}", text
@@ -713,13 +729,28 @@ class Bot:
             self.say(self.t.PLEASE_CHOOSE, self.t.BTN_AGREE, self.t.BTN_DECLINE)
 
     def start_direct_fetch(self, req: ReportRequest, message: str):
-        """Providers without OTP: the report is requested as soon as consent is recorded."""
+        """Providers without OTP: details and consent are complete. The customer pays first
+        (PAYMENT_BEFORE_REPORT), otherwise the report is requested straight away."""
         from apps.reports.tasks import fetch_report_task
 
         self.conv.context = {k: v for k, v in self.conv.context.items() if k != "details_confirmed"}
+        if self.reports.pays_first(req):
+            return self.ask_payment(req)
         self.go(S.FETCHING_REPORT)
         self.say(message)
         self.effects.append(lambda pk=str(req.pk): fetch_report_task.delay(pk))
+
+    def ask_payment(self, req: ReportRequest):
+        from apps.payments.tasks import create_payment_link_task
+
+        if self.reports.await_payment(req.pk) == ReportStatus.FAILED:  # misuse guard: nothing to pay
+            self.go(S.REPORT_FAILED)
+            return self.say(self.t.PAN_BLOCKED)
+        self.go(S.AWAITING_PAYMENT)
+        self.say(self.t.PAY_FIRST.format(amount=format_rupees(req.price_paise)))
+        # Sends the link and schedules the reminders.
+        self.effects.append(lambda pk=str(req.pk): create_payment_link_task.delay(pk))
+        return None
 
     def request_otp(self):
         req = self.request
@@ -794,11 +825,9 @@ class Bot:
             link = PaymentService().get_or_create_link(req.pk)
         except (TransientError, PermanentError):
             return self.say(self.t.UNAVAILABLE)
-        self.say(
-            self.t.PAYMENT_REMINDER.format(
-                ref=req.public_ref, amount=format_rupees(link.amount_paise), url=link.short_url
-            )
-        )
+        pay_first = req.report_status == ReportStatus.AWAITING_PAYMENT
+        text = self.t.PAY_FIRST_LINK if pay_first else self.t.PAYMENT_REMINDER
+        self.say(text.format(ref=req.public_ref, amount=format_rupees(link.amount_paise), url=link.short_url))
 
 
 # -- entry point ------------------------------------------------------------------------------------------

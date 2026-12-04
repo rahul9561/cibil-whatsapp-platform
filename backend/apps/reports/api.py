@@ -11,12 +11,17 @@ from rest_framework.response import Response
 from apps.audit import service as audit
 from apps.core.api import CapabilityMixin, Conflict, agent_scope
 from apps.customers.pii import CustomerPhoneField, PiiAuditMixin
-from apps.payments.models import PaymentLink, PaymentLinkStatus
-from apps.payments.services import PaymentService
+from apps.payments.models import ManualMethod, PaymentLink, PaymentLinkStatus
+from apps.payments.services import NotPayable, PaymentService
 
-from .models import DeliveryStatus, ReportRequest, ReportStatus
+from .models import PAYABLE_STATUSES, DeliveryStatus, ReportRequest, ReportStatus
 from .services import ReportService
 from .storage import ReportStorage
+
+MANUAL_PAYMENT_ERRORS = {
+    "not_payable_already_paid": "This report is already paid for.",
+    "not_payable_reference_already_used": "This reference number was already used for another payment.",
+}
 
 
 class PaymentLinkBriefSerializer(serializers.ModelSerializer):
@@ -105,10 +110,15 @@ class CancelSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=255)
 
 
+class ManualPaymentSerializer(serializers.Serializer):
+    method = serializers.ChoiceField(choices=ManualMethod.choices)
+    reference = serializers.CharField(min_length=3, max_length=64)
+
+
 class ReportRequestFilter(django_filters.FilterSet):
     report_status = django_filters.MultipleChoiceFilter(choices=ReportStatus.choices)
     delivery_status = django_filters.MultipleChoiceFilter(choices=DeliveryStatus.choices)
-    unpaid = django_filters.BooleanFilter(method="filter_unpaid", label="Generated but not paid")
+    unpaid = django_filters.BooleanFilter(method="filter_unpaid", label="Awaiting payment")
     created_after = django_filters.IsoDateTimeFilter(field_name="created_at", lookup_expr="gte")
     created_before = django_filters.IsoDateTimeFilter(field_name="created_at", lookup_expr="lt")
     public_ref = django_filters.CharFilter(lookup_expr="iexact")
@@ -121,7 +131,7 @@ class ReportRequestFilter(django_filters.FilterSet):
         paid = PaymentLink.objects.filter(report_request=OuterRef("pk"), status=PaymentLinkStatus.PAID)
         qs = qs.annotate(_paid=Exists(paid))
         if value:
-            return qs.filter(report_status=ReportStatus.GENERATED, _paid=False)
+            return qs.filter(report_status__in=PAYABLE_STATUSES, _paid=False)
         return qs.filter(_paid=True)
 
 
@@ -144,6 +154,7 @@ class ReportRequestViewSet(
         "cancel": "report.manage",
         "document": "report.download",
         "resend_payment_link": "payment.resend_link",
+        "manual_payment": "payment.record_manual",
     }
 
     def get_queryset(self):
@@ -162,13 +173,16 @@ class ReportRequestViewSet(
         from .tasks import deliver_report_task, fetch_report_task
 
         req = self.get_object()
-        if req.report_status in {ReportStatus.OTP_VERIFIED, ReportStatus.FETCHING}:
+        paid = req.payment_links.filter(status=PaymentLinkStatus.PAID).exists()
+        if req.report_status in {ReportStatus.OTP_VERIFIED, ReportStatus.FETCHING} or (
+            paid and req.report_status == ReportStatus.AWAITING_PAYMENT
+        ):
             fetch_report_task.delay(str(req.pk))
             step = "fetch"
         elif (
             req.report_status == ReportStatus.GENERATED
             and req.delivery_status in {DeliveryStatus.NOT_DELIVERED, DeliveryStatus.FAILED}
-            and req.payment_links.filter(status=PaymentLinkStatus.PAID).exists()
+            and paid
         ):
             ReportRequest.objects.filter(pk=req.pk).update(delivery_status=DeliveryStatus.NOT_DELIVERED)
             deliver_report_task.delay(str(req.pk))
@@ -212,4 +226,24 @@ class ReportRequestViewSet(
         audit.record(
             "payment_link.resent", request=request, obj=link, changes={"sent_count": link.sent_count}
         )
+        return Response(PaymentLinkBriefSerializer(link).data)
+
+    @extend_schema(request=ManualPaymentSerializer, responses=PaymentLinkBriefSerializer)
+    @action(detail=True, methods=["post"], url_path="manual-payment")
+    def manual_payment(self, request, pk=None):
+        """Mark as paid: money received outside Razorpay. The report is then generated and sent as usual."""
+        from apps.payments.tasks import after_paid
+
+        req = self.get_object()
+        ser = ManualPaymentSerializer(data=request.data)
+        ser.is_valid(raise_exception=True)
+        try:
+            link = PaymentService().record_manual_payment(req.pk, by_user=request.user, **ser.validated_data)
+        except NotPayable as exc:
+            raise Conflict(
+                MANUAL_PAYMENT_ERRORS.get(exc.code, "This request can't be paid for now.")
+            ) from exc
+        after_paid(link)
+        if link.razorpay_link_id:  # nothing was recorded by hand
+            raise Conflict("The customer has already paid online. Their report is on its way.")
         return Response(PaymentLinkBriefSerializer(link).data)

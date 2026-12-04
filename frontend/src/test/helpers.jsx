@@ -14,6 +14,7 @@ export const ALL_CAPS = [
   "report.download",
   "payment.view",
   "payment.resend_link",
+  "payment.record_manual",
   "message.send",
   "followup.view",
   "followup.manage",

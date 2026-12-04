@@ -21,6 +21,7 @@ class InvalidTransition(Exception):
 class ReportStatus(models.TextChoices):
     DRAFT = "draft", "Collecting details"
     CONSENTED = "consented", "Consent given"
+    AWAITING_PAYMENT = "awaiting_payment", "Awaiting payment (report not generated yet)"
     OTP_SENT = "otp_sent", "OTP sent"
     OTP_VERIFIED = "otp_verified", "OTP verified"
     FETCHING = "fetching", "Fetching report"
@@ -48,6 +49,8 @@ class DeliveryStatus(models.TextChoices):
 TERMINAL_REPORT_STATUSES = frozenset(
     {ReportStatus.FAILED, ReportStatus.NO_HIT, ReportStatus.EXPIRED, ReportStatus.CANCELLED}
 )
+# The customer can pay now: before the report exists (PAYMENT_BEFORE_REPORT) or once it is generated.
+PAYABLE_STATUSES = frozenset({ReportStatus.AWAITING_PAYMENT, ReportStatus.GENERATED})
 # Handed to WhatsApp counts as done: delivery receipts can be lost (or never come if the customer blocks us),
 # and a missing receipt must not lock the customer out of future requests. A later "failed" receipt still
 # marks delivery FAILED for staff retry (retry does not depend on the request being open).
@@ -57,7 +60,10 @@ _ABANDON = {ReportStatus.CANCELLED, ReportStatus.EXPIRED, ReportStatus.FAILED}
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     ReportStatus.DRAFT: frozenset({ReportStatus.CONSENTED, *_ABANDON}),
     # CONSENTED -> FETCHING only for providers that need no OTP (enforced in ReportService.fetch_report).
-    ReportStatus.CONSENTED: frozenset({ReportStatus.OTP_SENT, ReportStatus.FETCHING, *_ABANDON}),
+    ReportStatus.CONSENTED: frozenset(
+        {ReportStatus.OTP_SENT, ReportStatus.AWAITING_PAYMENT, ReportStatus.FETCHING, *_ABANDON}
+    ),
+    ReportStatus.AWAITING_PAYMENT: frozenset({ReportStatus.FETCHING, *_ABANDON}),
     ReportStatus.OTP_SENT: frozenset({ReportStatus.OTP_SENT, ReportStatus.OTP_VERIFIED, *_ABANDON}),  # resend
     ReportStatus.OTP_VERIFIED: frozenset({ReportStatus.FETCHING, *_ABANDON}),
     # No CANCELLED/EXPIRED while fetching: the provider call is in flight and may already be billed.

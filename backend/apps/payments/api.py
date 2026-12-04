@@ -52,6 +52,7 @@ class PaymentSerializer(serializers.ModelSerializer):
             "refundable_paise",
             "currency",
             "method",
+            "reference",
             "status",
             "captured_at",
             "created_at",
@@ -59,7 +60,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
 
 class RefundSerializer(serializers.ModelSerializer):
-    requested_by = serializers.EmailField(source="requested_by.email", read_only=True)
+    requested_by = serializers.EmailField(source="requested_by.email", read_only=True, default="System")
     approved_by = serializers.EmailField(source="approved_by.email", read_only=True, default=None)
     razorpay_payment_id = serializers.CharField(source="payment.razorpay_payment_id", read_only=True)
 

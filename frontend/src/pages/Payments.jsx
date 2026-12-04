@@ -113,8 +113,10 @@ function PaymentList() {
           },
           {
             key: "razorpay_payment_id",
-            title: "Razorpay id",
-            render: (p) => <span className="mono text-xs text-slate-500">{p.razorpay_payment_id}</span>,
+            title: "Payment id",
+            render: (p) => (
+              <span className="mono text-xs text-slate-500">{p.reference || p.razorpay_payment_id}</span>
+            ),
           },
           {
             key: "amount_paise",
@@ -326,7 +328,9 @@ function RefundList() {
         >
           {decision?.approve && (
             <Notice tone="warning" className="mb-0">
-              The refund is sent to Razorpay immediately after approval.
+              {decision.refund.razorpay_payment_id?.startsWith("manual_")
+                ? "This was paid outside Razorpay: return the money yourself before approving."
+                : "The refund is sent to Razorpay immediately after approval."}
             </Notice>
           )}
           <Field label="Note">

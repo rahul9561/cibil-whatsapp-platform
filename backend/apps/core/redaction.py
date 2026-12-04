@@ -40,11 +40,17 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
 ]
 
 
+# Our own record ids: random digits in them can look like an Aadhaar or phone number.
+_UUID = re.compile(r"(?<![\w-])([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![\w-])")
+
+
 def scrub(text: str) -> str:
-    """Replace PII-looking substrings in free text."""
-    for pattern, replacement in _PATTERNS:
-        text = pattern.sub(replacement, text)
-    return text
+    """Replace PII-looking substrings in free text (record ids are kept)."""
+    parts = _UUID.split(text)  # odd positions are the ids
+    for i in range(0, len(parts), 2):
+        for pattern, replacement in _PATTERNS:
+            parts[i] = pattern.sub(replacement, parts[i])
+    return "".join(parts)
 
 
 def is_sensitive_key(key: str) -> bool:

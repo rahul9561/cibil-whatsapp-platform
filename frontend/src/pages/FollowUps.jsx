@@ -67,7 +67,7 @@ const CHANNEL_ICON = { call: Phone, whatsapp: MessageCircle, other: StickyNote }
 export function FollowUps() {
   const navigate = useNavigate();
   const list = useList("follow-ups", { open: "true" });
-  const { filters, setFilter } = list;
+  const { filters, setFilter, setFilters } = list;
 
   const columns = [
     {
@@ -126,7 +126,7 @@ export function FollowUps() {
           <Field label="Show">
             <Select
               value={filters.open}
-              onChange={(e) => setFilter("open", e.target.value)}
+              onChange={(e) => setFilters({ open: e.target.value, status: "" })}
               options={[
                 ["true", "Open"],
                 ["false", "Closed"],
@@ -158,7 +158,10 @@ export function FollowUps() {
           <Field label="Status">
             <Select
               value={filters.status || ""}
-              onChange={(e) => setFilter("status", e.target.value)}
+              // A status already says open or closed: "Show" would only contradict it.
+              onChange={(e) =>
+                setFilters(e.target.value ? { status: e.target.value, open: "" } : { status: "" })
+              }
               options={[
                 ["", "Any"],
                 ["open", "Open"],

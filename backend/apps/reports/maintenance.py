@@ -12,9 +12,9 @@ from django.utils import timezone
 from apps.audit import service as audit
 from apps.audit.models import ActorType
 from apps.core.integrations import IntegrationError
-from apps.payments.models import PaymentLinkStatus
+from apps.payments.models import PaymentLink, PaymentLinkStatus
 
-from .models import InvalidTransition, ReportDocument, ReportRequest, ReportStatus
+from .models import PAYABLE_STATUSES, InvalidTransition, ReportDocument, ReportRequest, ReportStatus
 from .services import ReportService
 from .storage import ReportStorage
 
@@ -71,6 +71,8 @@ def expire_stale_requests() -> dict:
 
     # Each report type has its own provider (CIBIL: CREDIT_PROVIDER, CRIF: CRIF_PROVIDER).
     direct_by_type = {t: not get_provider(t).requires_otp for t in enabled_report_types()}
+    if settings.PAYMENT_BEFORE_REPORT:  # consent alone never starts a fetch: payment comes first
+        direct_by_type = {}
     any_direct = any(direct_by_type.values())
     fetching = ConversationState.FETCHING_REPORT
     for req in ReportRequest.objects.filter(
@@ -96,8 +98,8 @@ def expire_stale_requests() -> dict:
         _reset_conversation(req, copy_for(req.customer.language).REQUEST_TIMED_OUT, "timed_out")
         result["abandoned"] += 1
 
-    # 2. Generated but never paid within its validity window.
-    unpaid = ReportRequest.objects.filter(report_status=ReportStatus.GENERATED, expires_at__lt=now).exclude(
+    # 2. Never paid within the validity window (report generated, or waiting for payment first).
+    unpaid = ReportRequest.objects.filter(report_status__in=PAYABLE_STATUSES, expires_at__lt=now).exclude(
         payment_links__status=PaymentLinkStatus.PAID
     )
     for req in unpaid:
@@ -117,6 +119,13 @@ def expire_stale_requests() -> dict:
     # 3. Self-healing: a fetch whose task was lost (worker crash, broker restart). Fetch is exactly-once,
     #    so restarting it is safe: it resumes from FETCHING instead of pulling a second report.
     waiting = Q(report_status__in=[ReportStatus.OTP_VERIFIED, ReportStatus.FETCHING])
+    # Paid, but the task that fetches the report was lost.
+    waiting |= Q(
+        report_status=ReportStatus.AWAITING_PAYMENT,
+        pk__in=PaymentLink.objects.filter(
+            status=PaymentLinkStatus.PAID, paid_at__lt=now - FETCH_STUCK_AFTER
+        ).values("report_request_id"),
+    )
     if any_direct:  # consented and confirmed: the conversation says "fetching" but the task never ran
         waiting |= Q(report_status=ReportStatus.CONSENTED, customer__conversation__state=fetching)
     stuck = ReportRequest.objects.filter(

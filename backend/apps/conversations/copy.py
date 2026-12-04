@@ -15,7 +15,7 @@ CONSENT_TEXT = (
     "1. You authorise us to obtain YOUR credit report from an authorised credit information company "
     "through our licensed partner, only to share it with you.\n"
     "2. {verification}\n"
-    "3. The report fee of {price} is payable only after your report is ready.\n"
+    "3. {payment}\n"
     "4. Your details are stored encrypted and the report file is deleted after {retention} days.\n"
     "5. You can withdraw consent any time by replying CANCEL, and stop messages with STOP.\n\n"
     "Do you agree?"
@@ -105,6 +105,30 @@ LANGUAGE_SET = "Done! We'll continue in English. Send LANGUAGE any time to chang
 # Sent by the payments and delivery code (inside the 24-hour window; templates cover outside it).
 PAYMENT_LINK_TEXT = "Your credit report ({ref}) is ready. Pay {amount} here to receive the PDF: {url}"
 DELIVERY_CAPTION = "Your credit report {ref}. Thank you for your payment."
+
+# Payment first, report after it (PAYMENT_BEFORE_REPORT). Line 3 of the consent text says which order applies.
+CONSENT_PAY_AFTER = "The report fee of {price} is payable only after your report is ready."
+CONSENT_PAY_FIRST = (
+    "You pay the report fee of {price} first, and your report is generated after that. If we can't provide a "
+    "report, the fee is refunded."
+)
+PAY_FIRST = (
+    "Thank you! The report fee is {amount}. We're sending you the payment link now, and will generate your "
+    "report as soon as you've paid."
+)
+PAY_FIRST_LINK = (
+    "Pay {amount} here to get your credit report ({ref}): {url}\n\n"
+    "We'll generate the report and send the PDF here once your payment is received."
+)
+PAID_PREPARING = "We've received your payment. We're generating your credit report now and will send it here."
+PAID_NO_HIT = (
+    "The credit bureau has no credit history for these details, so there is no report to share. "
+    "We will refund your payment of {amount}. Send HI if you'd like to try again with different details."
+)
+PAID_REPORT_FAILED = (
+    "Sorry, we couldn't get your credit report. We will refund your payment of {amount}. "
+    "Send HI if you'd like to try again later."
+)
 
 # Labels in the "please check your details" summary.
 LABEL_NAME = "Name"

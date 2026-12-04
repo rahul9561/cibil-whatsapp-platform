@@ -125,6 +125,10 @@ inspected before any change, and nothing is overwritten without confirmation.
   attempts, capped sends; `ALT_MOBILE_VERIFY=pan` asks for the matching PAN instead), so a number can't be used to find out whose it is. The proven number is stored
   encrypted on the request (`ReportRequest.applicant_mobile`) and sent to the bureau instead of the WhatsApp
   number. "Type my details" is always offered.
+- Payment before report (`PAYMENT_BEFORE_REPORT=true`, default): after consent and confirmed details the
+  request waits in `awaiting_payment`; the bureau is only asked once Razorpay confirms the payment. If no
+  report can be provided, a refund request is opened for staff to approve. Providers with their own OTP
+  keep report first, payment after.
 - To confirm with Surepass: the prefill "not found" response;  sandbox URL; accepted gender values; the response for "no credit history";
   whether timed-out calls are billed and can be looked up; whether an OTP/consent-verified variant exists.
 - SmartAuth "bureau B" (client code supplied 2026-11-25) is now the main provider: `CREDIT_PROVIDER=smartauth`,

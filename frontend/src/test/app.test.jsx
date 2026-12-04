@@ -89,6 +89,30 @@ describe("role-aware navigation", () => {
   });
 });
 
+describe("follow-up list", () => {
+  it("filters by open, closed, all and status", async () => {
+    const api = mockApi({ "GET auth/me": session(), "GET follow-ups": page([]) });
+    renderApp("/follow-ups");
+    const user = userEvent.setup();
+    const lastQuery = () => {
+      const { url } = api.calls.filter((c) => c.path === "follow-ups").at(-1);
+      return Object.fromEntries(new URL(url, "http://x").searchParams);
+    };
+    const show = await screen.findByLabelText("Show");
+    expect(lastQuery()).toEqual({ open: "true" });
+    await user.selectOptions(show, "All");
+    await waitFor(() => expect(lastQuery()).toEqual({}));
+    expect(show).toHaveDisplayValue("All");
+    await user.selectOptions(show, "Closed");
+    await waitFor(() => expect(lastQuery()).toEqual({ open: "false" }));
+    await user.selectOptions(show, "Open");
+    await waitFor(() => expect(lastQuery()).toEqual({ open: "true" }));
+    await user.selectOptions(screen.getByLabelText("Status"), "Closed — paid");
+    await waitFor(() => expect(lastQuery()).toEqual({ status: "closed_paid" }));
+    expect(show).toHaveDisplayValue("All");
+  });
+});
+
 describe("follow-up detail", () => {
   it("adds a note", async () => {
     const notes = [];
@@ -124,6 +148,80 @@ describe("follow-up detail", () => {
       body: "Called, will pay tonight",
       channel: "call",
     });
+  });
+});
+
+describe("payment outside Razorpay", () => {
+  const request = {
+    id: "r1",
+    public_ref: "CR-ABC",
+    customer: "c1",
+    customer_phone: "+91 98******10",
+    report_type: "cibil",
+    report_status: "awaiting_payment",
+    payment_status: "awaiting_payment",
+    delivery_status: "not_delivered",
+    price_paise: 9900,
+    otp_attempts: 0,
+    otp_resends: 0,
+    payment_links: [],
+  };
+
+  it("lets an admin mark the request as paid, with a reference", async () => {
+    const api = mockApi({
+      "GET auth/me": session(),
+      "GET report-requests/r1": request,
+      "POST report-requests/r1/manual-payment": { id: "l1", status: "paid" },
+    });
+    renderApp("/report-requests/r1");
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Mark as paid" }));
+    const dialog = await screen.findByRole("dialog");
+    const confirm = within(dialog).getByRole("button", { name: "Mark as paid" });
+    expect(confirm).toBeDisabled();
+    await user.type(within(dialog).getByLabelText("UTR / transaction number"), "412345678901");
+    await user.click(confirm);
+    expect(await screen.findByText(/Payment recorded/)).toBeInTheDocument();
+    expect(api.calls.find((c) => c.method === "POST").body).toEqual({
+      method: "upi",
+      reference: "412345678901",
+    });
+  });
+
+  it("moves on from payment to delivery without a manual refresh", async () => {
+    let current = request;
+    mockApi({
+      "GET auth/me": session(),
+      "GET report-requests/r1": () => current,
+      "POST report-requests/r1/manual-payment": () => {
+        current = { ...request, payment_status: "paid" };
+        return { id: "l1", status: "paid" };
+      },
+    });
+    renderApp("/report-requests/r1");
+    const user = userEvent.setup();
+    expect((await screen.findAllByText("Not generated yet")).length).toBeGreaterThan(0);
+    await user.click(screen.getByRole("button", { name: "Mark as paid" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("UTR / transaction number"), "412345678901");
+    await user.click(within(dialog).getByRole("button", { name: "Mark as paid" }));
+    expect((await screen.findAllByText("Preparing report")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("Awaiting payment")).not.toBeInTheDocument();
+    current = { ...current, report_status: "generated", delivery_status: "sent" };
+    await waitFor(() => expect(screen.getAllByText("Generated").length).toBeGreaterThan(1), {
+      timeout: 8000,
+    });
+    expect(screen.getByText("Sent", { selector: "dd *" })).toBeInTheDocument();
+  }, 20000);
+
+  it("is hidden from staff without the permission", async () => {
+    mockApi({
+      "GET auth/me": session({ role: "agent", caps: ["report.view", "payment.resend_link"] }),
+      "GET report-requests/r1": request,
+    });
+    renderApp("/report-requests/r1");
+    expect(await screen.findByRole("button", { name: "Resend payment link" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark as paid" })).not.toBeInTheDocument();
   });
 });
 
