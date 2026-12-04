@@ -33,6 +33,24 @@ INVALID_PAN = "That isn't a valid PAN. It should look like ABCDE1234F (5 letters
 INVALID_DOB = "Please send a valid date of birth as DD-MM-YYYY. You must be at least 18 years old."
 PLEASE_CHOOSE = "Please choose one of the options below."
 
+# PAN card photo or PDF instead of typing.
+PAN_CARD_HINT = (
+    "Or just send a photo or PDF of your PAN card and we'll fill in the details. We don't save the photo."
+)
+PAN_CARD_READ = "Thank you, we've read your PAN card."
+CONFIRM_PAN_CARD = (
+    "Please check every letter and number against your PAN card:\n\n{details}\n\nIs everything correct?"
+)
+PAN_CARD_UNREADABLE = (
+    "Sorry, we couldn't read a PAN card in that. Please send a clear photo of the whole front of the card in "
+    "good light, or type your answer to the last question."
+)
+PAN_CARD_LOCKED = (
+    "That PDF is locked with a password, so we can't open it. Please send a photo or screenshot of the card, "
+    "or type your answer to the last question."
+)
+PAN_CARD_LIMIT = "We can't read more photos today. Please type your answer to the last question."
+
 OTP_SENT = "We've sent an OTP to your registered mobile number {destination}. Please reply with the OTP."
 OTP_RESENT = "We've sent a new OTP. Please reply with it."
 OTP_INVALID = "That OTP is not correct. You have {left} attempt(s) left."

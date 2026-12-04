@@ -185,3 +185,8 @@ inspected before any change, and nothing is overwritten without confirmation.
   (`CREDIT_PROVIDER=smartauth`) as a fallback.
 - To confirm with IDSPay: how to continue an `IV_IN_PROGRESS` request (alternate mobile), the "no record"
   response, how middle names should be sent, billing of timed-out calls.
+
+**PAN card photo/PDF (2026-12-04):** while name, PAN or date of birth is asked, the customer may send the card
+instead (`PAN_CARD_UPLOAD`, default on; `apps/conversations/pan_card.py`). It is read on our server with
+Tesseract/pdfium and never stored or sent elsewhere. The confirmation then shows PAN and date of birth in full,
+because OCR can misread a character. Password-protected e-PAN PDFs are refused with a request for a photo.

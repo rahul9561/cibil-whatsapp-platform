@@ -271,3 +271,35 @@ def test_startup_check_requires_credentials(settings):
     settings.WHATSAPP_GATEWAY = "cloud_api"
     settings.WHATSAPP_ACCESS_TOKEN = settings.WHATSAPP_APP_SECRET = ""
     assert [e.id for e in run_checks(tags=["security"])].count("core.E009") == 2
+
+
+@pytest.mark.django_db
+def test_received_photo_is_parked_not_stored():
+    from apps.messaging.inbound import parse
+
+    photo = {"from": "919812300009", "id": "wamid.P", "type": "image", "image": {"id": "media-9"}}
+    messages, _ = parse(envelope([photo]))
+    assert (messages[0].type, messages[0].text) == ("image", "media-9")
+    assert post(envelope([photo])).status_code == 200
+    assert "media-9" not in json.dumps(WebhookEvent.objects.get().payload)
+
+
+def media_session(url="https://lookaside.fbsbx.com/x", content=b"photo"):
+    info, file = mock.Mock(status_code=200), mock.MagicMock(status_code=200)
+    info.json.return_value = {"url": url}
+    file.__enter__.return_value = file
+    file.iter_content.return_value = [content]
+    return mock.Mock(get=mock.Mock(side_effect=[info, file]))
+
+
+def test_media_download(cloud):
+    s = media_session()
+    assert CloudApiWhatsAppGateway(session=s).download_media("media-9", 100) == b"photo"
+    assert s.get.call_args_list[0][0][0] == "https://graph.facebook.com/v21.0/media-9"
+    with pytest.raises(PermanentError, match="too large"):
+        CloudApiWhatsAppGateway(session=media_session()).download_media("media-9", 2)
+    for url in ("https://evil.example/x", "http://lookaside.fbsbx.com/x"):
+        s = media_session(url=url)
+        with pytest.raises(PermanentError, match="host"):
+            CloudApiWhatsAppGateway(session=s).download_media("media-9", 100)
+        assert s.get.call_count == 1  # the token never leaves Meta's hosts

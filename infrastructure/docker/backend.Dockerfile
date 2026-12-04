@@ -18,9 +18,10 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 FROM python:3.11-slim-bookworm AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 # Pango/HarfBuzz + a font: WeasyPrint (used by cibil-pdf-engine for the CIBIL report PDF) needs them.
+# tesseract-ocr: reads photos of PAN cards.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends libmariadb3 \
-      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core \
+      libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0 fonts-dejavu-core tesseract-ocr \
  && rm -rf /var/lib/apt/lists/* \
  && groupadd --system app && useradd --system --gid app --home /app app \
  && mkdir -p /data/private/reports /app/staticfiles && chown -R app:app /data /app

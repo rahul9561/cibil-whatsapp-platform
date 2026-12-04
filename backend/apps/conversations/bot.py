@@ -25,8 +25,9 @@ from apps.core.crypto import blind_index, decrypt_str, encrypt_str
 from apps.core.integrations import LockNotAcquired, PermanentError, TransientError, distributed_lock
 from apps.core.masking import mask_pan_digits, mask_phone
 from apps.customers.models import WA_ID_PURPOSE, Customer, Gender
+from apps.messaging.gateway import get_whatsapp
 from apps.messaging.gateway.base import Button
-from apps.messaging.inbound import take_body
+from apps.messaging.inbound import MEDIA_TYPES, take_body
 from apps.messaging.models import OTP_PLACEHOLDER, Direction, MessageLog, MessageStatus, MessageType
 from apps.messaging.services import MessagingService
 from apps.payments.models import PaymentLinkStatus
@@ -42,7 +43,7 @@ from apps.reports.providers import enabled_report_types, get_prefill_provider
 from apps.reports.providers.base import VerifyOutcome
 from apps.reports.services import OtpResendLimit, PrefillLimitReached, ReportService
 
-from . import alt_otp
+from . import alt_otp, pan_card
 from . import copy as _en
 from .i18n import LANGUAGE_BUTTON_PREFIX, LANGUAGE_COMMANDS, LANGUAGE_MENU, copy_for, parse_language
 from .models import Conversation
@@ -113,6 +114,10 @@ RESETTABLE = {
 }
 ALT_MOBILE_PURPOSE = "conversation.alt_mobile"
 
+# While one of these is asked, a photo or PDF of the PAN card answers it (and the others).
+PAN_CARD_STATES = {S.ASK_NAME, S.ASK_PAN, S.ASK_DOB}
+PAN_CARD_MAX_PER_DAY = 10  # per customer: reading a photo keeps a worker busy for some seconds
+
 
 def clear_pending(customer) -> None:
     cache.delete(_pending_key(customer))
@@ -178,6 +183,9 @@ class Bot:
         self.customer.save(update_fields=["language", "updated_at"])
         self.conv.context = {**self.conv.context, "changing_language": True}
         self.ask_language()
+
+    def forget(self, *keys: str):
+        self.conv.context = {k: v for k, v in self.conv.context.items() if k not in keys}
 
     def go(self, state: str):
         self.conv.set_state(state)
@@ -284,6 +292,7 @@ class Bot:
         if created:
             # Alternate-number tries are counted per request.
             self.conv.context = {k: v for k, v in self.conv.context.items() if not k.startswith("alt_")}
+            self.forget("fill_missing", "from_pan_card")
             self.say(self.t.WELCOME)
             self.start_details()
         else:
@@ -342,7 +351,10 @@ class Bot:
             if name == field:
                 self.go(state)
                 buttons = (self.t.BTN_MALE, self.t.BTN_FEMALE) if name == "gender" else ()
-                return self.say(getattr(self.t, prompt), *buttons)
+                text = getattr(self.t, prompt)
+                if state in PAN_CARD_STATES and self.takes_pan_card:
+                    text = f"{text}\n\n{self.t.PAN_CARD_HINT}"
+                return self.say(text, *buttons)
         return None
 
     def missing_fields(self) -> list[str]:
@@ -423,6 +435,47 @@ class Bot:
         self.customer.save(update_fields=["pan", "pan_hash", "updated_at"])
         self.ask_next_after("pan")
 
+    @property
+    def takes_pan_card(self) -> bool:
+        return settings.PAN_CARD_UPLOAD and "pan" in self.needed
+
+    def handle_media(self, media_id: str | None):
+        """A photo or file: only a PAN card, and only while its details are being asked."""
+        if self.needs_language:
+            return self.ask_language()
+        if self.conv.state not in PAN_CARD_STATES or not self.takes_pan_card:
+            return self.say(self.t.UNSUPPORTED)
+        if media_id is None:
+            return self.say(self.t.LOST_MESSAGE)
+        key = f"pan-card-tries:{self.customer.pk}"
+        cache.add(key, 0, timeout=24 * 60 * 60)
+        if cache.incr(key) > PAN_CARD_MAX_PER_DAY:
+            return self.say(self.t.PAN_CARD_LIMIT)
+        try:
+            card = pan_card.read(get_whatsapp().download_media(media_id, pan_card.MAX_BYTES))
+        except pan_card.PdfLocked:
+            return self.say(self.t.PAN_CARD_LOCKED)
+        except (TransientError, PermanentError) as exc:
+            logger.warning("pan card not downloaded: %s", exc.code)
+            card = None
+        if card is None:
+            return self.say(self.t.PAN_CARD_UNREADABLE)
+        return self.use_pan_card(card)
+
+    def use_pan_card(self, card: pan_card.PanCard):
+        c = self.customer
+        if c.pan and c.pan != card.pan:  # someone else's details: keep nothing of them
+            c.full_name, c.dob, c.gender = "", "", ""
+        c.set_pan(card.pan)
+        c.full_name = card.full_name or c.full_name
+        if card.dob and "dob" in self.needed:
+            c.dob = card.dob.isoformat()
+        c.save(update_fields=["full_name", "pan", "pan_hash", "dob", "gender", "updated_at"])
+        # Ask only what the card doesn't say (gender) or what couldn't be read, then confirm everything.
+        self.conv.context = {**self.conv.context, "fill_missing": True, "from_pan_card": True}
+        self.say(self.t.PAN_CARD_READ)
+        self.ask_next_after(None)
+
     def on_ask_dob(self, choice, reply_id):
         dob = clean_dob(choice)
         if not dob:
@@ -446,9 +499,15 @@ class Bot:
         gender = pending["gender"] if pending else c.gender
         # The customer sees their full name and PAN with only the middle two digits hidden (business
         # decision 2026-11-27); a number registered to someone else still never reveals more than that.
-        lines = [f"{self.t.LABEL_NAME}: {name}", f"{self.t.LABEL_PAN}: {mask_pan_digits(pan)}"]
+        # Read from a photo of the card: shown in full, or the customer could not spot a misread character.
+        check = not pending and self.conv.context.get("from_pan_card")
+        lines = [
+            f"{self.t.LABEL_NAME}: {name}",
+            f"{self.t.LABEL_PAN}: {pan if check else mask_pan_digits(pan)}",
+        ]
         if "dob" in self.needed and c.dob and not pending:
-            lines.append(f"{self.t.LABEL_DOB}: {c.dob[8:10]}-{c.dob[5:7]}-****")
+            year = c.dob[:4] if check else "****"
+            lines.append(f"{self.t.LABEL_DOB}: {c.dob[8:10]}-{c.dob[5:7]}-{year}")
         if "gender" in self.needed and gender:
             label = {Gender.MALE: self.t.BTN_MALE[1], Gender.FEMALE: self.t.BTN_FEMALE[1]}.get(gender, gender)
             lines.append(f"{self.t.LABEL_GENDER}: {label}")
@@ -462,7 +521,9 @@ class Bot:
             )
         else:
             self.say(
-                self.t.CONFIRM_DETAILS.format(details="\n".join(lines)),
+                (self.t.CONFIRM_PAN_CARD if check else self.t.CONFIRM_DETAILS).format(
+                    details="\n".join(lines)
+                ),
                 self.t.BTN_CONFIRM,
                 self.t.BTN_EDIT,
                 self.t.BTN_RESET,
@@ -676,8 +737,7 @@ class Bot:
                 # then show the full details once more for confirmation.
                 self.conv.context = {**self.conv.context, "fill_missing": True}
                 return self._ask(missing[0])
-            if self.conv.context.get("fill_missing"):
-                self.conv.context = {k: v for k, v in self.conv.context.items() if k != "fill_missing"}
+            self.forget("fill_missing", "from_pan_card")
             if consented and not self.provider.requires_otp:
                 return self.start_direct_fetch(req, self.t.FETCHING_DIRECT)
             self.conv.context = {**self.conv.context, "details_confirmed": True}
@@ -689,8 +749,10 @@ class Bot:
             if from_whatsapp_number and consented and self.prefill_mode and self.alt_tries_left() > 0:
                 return self.offer_alt_mobile(self.t.NOT_ME_OFFER_ALT)  # e.g. a recycled number
             self.say(self.t.PREFILL_NOT_ME)
+            self.forget("fill_missing", "from_pan_card")
             self.ask_next_after(None)
         elif answer in {"edit", "no", "n", "2"}:
+            self.forget("fill_missing", "from_pan_card")  # ask every field again
             self.ask_next_after(None)
         elif pending:
             self.say(self.t.PLEASE_CHOOSE, self.t.BTN_ITS_ME, self.t.BTN_NOT_ME)
@@ -850,7 +912,7 @@ def _customer_for(wa_id: str) -> Customer:
 def _redacted_body(state: str, text: str | None, reply_id: str | None, msg_type: str) -> str:
     if reply_id:
         return f"[button] {reply_id}"
-    if text is None:
+    if text is None or msg_type in MEDIA_TYPES:
         return f"[{msg_type}]"
     if state in SENSITIVE_STATES:
         return SENSITIVE_STATES[state]
@@ -903,13 +965,16 @@ def process_inbound_event(event) -> str:
                     related_report_request=conv.active_report_request,
                 )
         except IntegrityError:  # retry of a message we already handled: only re-send missing replies
-            cached = cache.get(_REPLIES_KEY + wa_message_id) or []
+            blob = cache.get(_REPLIES_KEY + wa_message_id)
+            cached = json.loads(decrypt_str(blob)) if blob else []
             _send(customer, conv, [Reply(**r) for r in cached], wa_message_id)
             return "resent"
 
         conv.last_inbound_at = timezone.now()
         bot = Bot(customer, conv)
-        if msg_type not in {"text", "interactive", "button"}:
+        if msg_type in MEDIA_TYPES:
+            bot.handle_media(text)
+        elif msg_type not in {"text", "interactive", "button"}:
             bot.say(bot.t.UNSUPPORTED)
         elif text is None and reply_id is None:
             bot.say(bot.t.LOST_MESSAGE)
@@ -917,7 +982,8 @@ def process_inbound_event(event) -> str:
             bot.handle(text or "", reply_id, wa_message_id)
         conv.save()
 
-        cache.set(_REPLIES_KEY + wa_message_id, [r.__dict__ for r in bot.replies], timeout=60 * 60)
+        blob = encrypt_str(json.dumps([r.__dict__ for r in bot.replies]))  # replies can show a PAN
+        cache.set(_REPLIES_KEY + wa_message_id, blob, timeout=60 * 60)
         _send(customer, conv, bot.replies, wa_message_id)
     for effect in bot.effects:
         effect()

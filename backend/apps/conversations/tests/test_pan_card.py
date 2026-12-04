@@ -1,0 +1,201 @@
+"""PAN card photo or PDF instead of typing. Every card here is made up and drawn by the test itself."""
+
+import io
+import shutil
+from datetime import date
+
+import pytest
+from django.core.cache import cache
+from PIL import Image, ImageDraw, ImageFont
+
+from apps.conversations import pan_card
+from apps.conversations.models import Conversation
+from apps.conversations.models import ConversationState as S
+from apps.conversations.pan_card import PanCard, PdfLocked, parse
+from apps.customers.models import Customer
+from apps.messaging.dev import simulate_inbound
+from apps.messaging.gateway.mock import INBOUND_MEDIA_KEY
+from apps.messaging.models import MessageLog
+from apps.reports.providers.mock import MockDirectCreditReportProvider
+
+WA = "919800055551"
+CARD = PanCard("ABCPS1234F", "RAHUL KUMAR SHARMA", date(1990, 1, 15))
+NEW_CARD = """INCOME TAX DEPARTMENT   GOVT. OF INDIA
+Permanent Account Number Card
+ABCPS1234F
+नाम / Name
+RAHUL KUMAR SHARMA
+Father's Name
+SURESH SHARMA
+Date of Birth
+15/01/1990
+Signature"""
+OLD_CARD = """INCOME TAX DEPARTMENT
+GOVT. OF INDIA
+RAHUL KUMAR SHARMA
+SURESH SHARMA
+15/01/1990
+Permanent Account Number
+ABCPS1234F"""
+
+
+# --- reading the text ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", [NEW_CARD, OLD_CARD, NEW_CARD.replace("ABCPS1234F", "A8CPSI234F |")])
+def test_both_card_designs_are_read(text):
+    assert parse(text) == CARD
+
+
+def test_never_takes_the_fathers_name_or_another_id():
+    assert parse(NEW_CARD.replace("RAHUL KUMAR SHARMA\n", "")).full_name == ""
+    assert parse(OLD_CARD.replace("RAHUL KUMAR SHARMA\n", "")).full_name == ""
+    assert parse("GOVERNMENT OF INDIA\nRAHUL SHARMA\nDOB: 15/01/1990\n1234 5678 9012") is None
+    assert parse(NEW_CARD.replace("ABCPS1234F", "ABCCS1234F")) is None  # a company's PAN
+
+
+# --- reading the file ------------------------------------------------------------------------------------
+
+
+def draw_card() -> Image.Image:
+    image = Image.new("RGB", (1000, 630), (225, 235, 245))
+    draw = ImageDraw.Draw(image)
+    for i, line in enumerate(OLD_CARD.splitlines()):
+        draw.text((50, 40 + i * 75), line, font=ImageFont.load_default(36), fill=(20, 20, 20))
+    return image
+
+
+@pytest.mark.skipif(not shutil.which("tesseract"), reason="tesseract is installed in the Docker image only")
+@pytest.mark.parametrize(("fmt", "turn"), [("JPEG", 0), ("PNG", 90), ("PDF", 0)])
+def test_photo_and_scanned_pdf_are_read(fmt, turn):
+    out = io.BytesIO()
+    draw_card().rotate(turn, expand=True).save(out, fmt)
+    assert pan_card.read(out.getvalue()) == CARD
+
+
+def test_files_that_are_not_a_card(monkeypatch):
+    assert pan_card.read(b"hello") is None
+    assert pan_card.read(b"%PDF-1.4 broken") is None
+    monkeypatch.setattr(pan_card, "MAX_PIXELS", 10)
+    out = io.BytesIO()
+    draw_card().save(out, "PNG")
+    assert pan_card.read(out.getvalue()) is None
+
+
+def test_pdf_with_text_and_locked_pdf():
+    from reportlab.lib.pdfencrypt import StandardEncryption
+    from reportlab.pdfgen.canvas import Canvas
+
+    def pdf(**kw):
+        out = io.BytesIO()
+        canvas = Canvas(out, **kw)
+        for i, line in enumerate(OLD_CARD.splitlines()):
+            canvas.drawString(50, 700 - i * 20, line)
+        canvas.save()
+        return out.getvalue()
+
+    assert pan_card.read(pdf()) == CARD
+    with pytest.raises(PdfLocked):
+        pan_card.read(pdf(encrypt=StandardEncryption("15011990")))
+
+
+# --- the chat --------------------------------------------------------------------------------------------
+
+
+@pytest.fixture
+def chat(db, settings, monkeypatch):
+    settings.CREDIT_PROVIDER = "mock_no_otp"
+    settings.PREFILL_BY_MOBILE = False
+    monkeypatch.setattr(
+        MockDirectCreditReportProvider, "required_fields", frozenset({"full_name", "pan", "dob", "gender"})
+    )
+    cache.set(INBOUND_MEDIA_KEY + "m1", b"photo")
+    monkeypatch.setattr(pan_card, "read", lambda content: CARD)
+
+
+def say(text=None, button=None):
+    return simulate_inbound(WA, text=text, reply_id=button)
+
+
+def send_card(media_id="m1", kind="image"):
+    return simulate_inbound(WA, text=media_id, msg_type=kind)
+
+
+def texts(replies):
+    return " || ".join(r.get("body", "") for r in replies)
+
+
+def customer():
+    return Customer.objects.by_wa_id(WA).get()
+
+
+def state():
+    return Conversation.objects.get(customer=customer()).state
+
+
+@pytest.mark.parametrize("kind", ["image", "document"])
+def test_card_fills_everything_but_gender(chat, kind):
+    assert "photo or PDF of your PAN card" in texts(say("hi"))
+    r = send_card(kind=kind)
+    assert "read your PAN card" in texts(r) and "gender" in texts(r) and state() == S.ASK_EXTRA
+    shown = texts(say(button="male"))
+    # In full: a misread character must be visible to the customer.
+    assert "RAHUL KUMAR SHARMA" in shown and "ABCPS1234F" in shown and "15-01-1990" in shown
+    logged = " ".join(MessageLog.objects.values_list("body_redacted", flat=True))
+    assert "ABCPS1234F" not in logged and "15-01-1990" not in logged and "m1" not in logged
+    assert "Do you agree" in texts(say(button="confirm"))
+    assert (customer().pan, customer().dob) == ("ABCPS1234F", "1990-01-15")
+
+
+def test_card_at_the_pan_question_and_edit_asks_everything_again(chat):
+    say("hi")
+    assert "photo or PDF" in texts(say("Wrong Name"))
+    assert state() == S.ASK_PAN
+    send_card()
+    say(button="male")
+    assert customer().full_name == "RAHUL KUMAR SHARMA"
+    say(button="edit")
+    assert state() == S.ASK_NAME
+
+
+def test_what_could_not_be_read_is_asked(chat, monkeypatch):
+    monkeypatch.setattr(pan_card, "read", lambda content: PanCard("ABCPS1234F", "RAHUL SHARMA"))
+    say("hi")
+    assert "date of birth" in texts(send_card()) and state() == S.ASK_DOB
+
+
+def test_another_persons_card_replaces_the_old_details(chat, monkeypatch):
+    say("hi")
+    send_card()
+    say(button="male")
+    say(button="edit")
+    monkeypatch.setattr(pan_card, "read", lambda content: PanCard("XYZPK9876L"))
+    send_card()
+    c = customer()
+    assert (c.pan, c.full_name, c.dob, c.gender) == ("XYZPK9876L", "", "", "") and state() == S.ASK_NAME
+
+
+def test_unreadable_locked_or_missing_files_keep_the_question(chat, monkeypatch):
+    say("hi")
+    assert "couldn't read" in texts(send_card("gone"))
+    monkeypatch.setattr(pan_card, "read", lambda content: None)
+    assert "couldn't read" in texts(send_card())
+
+    def locked(content):
+        raise PdfLocked
+
+    monkeypatch.setattr(pan_card, "read", locked)
+    assert "locked" in texts(send_card())
+    assert state() == S.ASK_NAME and not customer().pan
+    monkeypatch.setattr("apps.conversations.bot.PAN_CARD_MAX_PER_DAY", 3)
+    assert "more photos today" in texts(send_card())
+
+
+def test_photos_are_ignored_elsewhere_or_when_switched_off(chat, settings):
+    say("hi")
+    send_card()
+    assert "only read text" in texts(send_card())  # asking gender now
+    settings.PAN_CARD_UPLOAD = False
+    say("RESET")
+    assert "photo or PDF" not in texts(say("hi"))
+    assert "only read text" in texts(send_card()) and not customer().pan

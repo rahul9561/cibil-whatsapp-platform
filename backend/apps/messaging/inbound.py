@@ -14,6 +14,7 @@ from django.db import transaction
 from .models import MessageLog, MessageStatus
 
 _BODY_KEY = "wa:inbound:"
+MEDIA_TYPES = {"image", "document"}
 
 
 @dataclass(frozen=True)
@@ -21,7 +22,7 @@ class InboundMessage:
     wa_message_id: str
     wa_id: str
     type: str
-    text: str | None  # typed text or button title
+    text: str | None  # typed text, button title, or WhatsApp's media id of a photo/file
     reply_id: str | None  # our own button id (non-personal)
     timestamp: datetime
 
@@ -66,6 +67,8 @@ def parse(payload: dict) -> tuple[list[InboundMessage], list[StatusUpdate]]:
                 elif mtype == "button":  # quick-reply button on a template
                     btn = m.get("button") or {}
                     reply_id, text = btn.get("payload"), btn.get("text")
+                elif mtype in MEDIA_TYPES:  # parked like text, so no reference to the file is stored
+                    text = (m.get(mtype) or {}).get("id")
                 if m.get("id") and m.get("from"):
                     messages.append(
                         InboundMessage(m["id"], m["from"], mtype, text, reply_id, _ts(m.get("timestamp")))

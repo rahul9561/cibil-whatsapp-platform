@@ -33,6 +33,10 @@ SENSITIVE_KEYS = frozenset(
 
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\b[A-Z]{5}[0-9]{4}[A-Z]\b"), "[PAN]"),
+    (
+        re.compile(r"(?<![\d-])\d{2}-\d{2}-(?:19|20)\d{2}(?![\d-])"),
+        "[DATE]",
+    ),  # date of birth as the bot shows it
     (re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+"), "[EMAIL]"),
     # Phone before Aadhaar: "91" + 10-digit mobile is also 12 digits.
     (re.compile(r"(?<!\d)(?:\+?91[ -]?)?[6-9]\d{9}(?!\d)"), "[PHONE]"),

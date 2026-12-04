@@ -12,6 +12,7 @@ from .base import Button, PermanentError, SendResult, WhatsAppGateway
 
 OUTBOX_KEY = "mockwa:outbox"
 MEDIA_KEY = "mockwa:media:"
+INBOUND_MEDIA_KEY = "mockwa:inbound-media:"
 
 
 def outbox() -> list[dict]:
@@ -62,6 +63,12 @@ class MockWhatsAppGateway(WhatsAppGateway):
         media_id = "media_mock_" + secrets.token_hex(6)
         cache.set(MEDIA_KEY + media_id, {"size": len(content), "mime": mime_type}, timeout=60 * 60)
         return media_id
+
+    def download_media(self, media_id: str, max_bytes: int) -> bytes:
+        content = cache.get(INBOUND_MEDIA_KEY + media_id)
+        if content is None:
+            raise PermanentError("unknown media id", code="media_not_found")
+        return content
 
     def send_otp(self, to, template, language, code):
         return self._record(to, "otp", template=template, language=language, code=code)

@@ -125,6 +125,8 @@ PREFILL_PROVIDER = env("PREFILL_PROVIDER", default="")
 # Use prefill when the provider supports it: the customer only confirms details instead of typing them.
 PREFILL_BY_MOBILE = env.bool("PREFILL_BY_MOBILE", default=True)
 PREFILL_MAX_PER_DAY = env.int("PREFILL_MAX_PER_DAY", default=3)  # paid lookups per WhatsApp number per day
+# Accept a photo or PDF of the PAN card instead of typing (read on this server with Tesseract).
+PAN_CARD_UPLOAD = env.bool("PAN_CARD_UPLOAD", default=True)
 # How a customer proves an alternate mobile number is theirs: "otp" (code sent to it on WhatsApp; needs the
 # approved otp_verification_v1 template) or "pan" (they type the PAN the bureau links to it).
 ALT_MOBILE_VERIFY = env("ALT_MOBILE_VERIFY", default="otp")

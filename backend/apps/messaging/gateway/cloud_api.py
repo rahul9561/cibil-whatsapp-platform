@@ -5,9 +5,11 @@ WHATSAPP_GRAPH_VERSION), message payload shapes and the error codes mapped below
 
 - Messages:  POST {graph}/{version}/{phone_number_id}/messages
 - Media:     POST {graph}/{version}/{phone_number_id}/media  (multipart; returns a media id, no public URL)
+- Received media: GET {graph}/{version}/{media_id} -> short-lived url, then GET that url with the same token
 """
 
 import logging
+from urllib.parse import urlsplit
 
 import requests
 from django.conf import settings
@@ -18,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 GRAPH = "https://graph.facebook.com"
 TIMEOUT = (5, 30)
+# Received files are served from Meta's own hosts; the access token is never sent anywhere else.
+MEDIA_HOSTS = (".fbsbx.com", ".facebook.com", ".whatsapp.net")
 
 # Meta error codes (re-verify): rate limits and temporary failures are retried; the rest are final.
 RETRYABLE_CODES = {1, 2, 4, 80007, 130429, 131000, 131016, 131048, 131056, 133004}
@@ -157,6 +161,36 @@ class CloudApiWhatsAppGateway(WhatsAppGateway):
         if not body.get("id"):
             raise TransientError("whatsapp: media upload returned no id", code="whatsapp_bad_response")
         return body["id"]
+
+    def _get(self, url: str, **kwargs) -> requests.Response:
+        try:
+            resp = self.session.get(url, headers=self.headers, timeout=TIMEOUT, **kwargs)
+        except requests.exceptions.RequestException as exc:
+            raise TransientError("whatsapp: network error", code="whatsapp_unreachable") from exc
+        if resp.status_code >= 500 or resp.status_code == 429:
+            raise TransientError("whatsapp: media temporarily unavailable", code="whatsapp_media")
+        if resp.status_code != 200:
+            raise PermanentError("whatsapp: media refused", code=f"whatsapp_media_{resp.status_code}")
+        return resp
+
+    def download_media(self, media_id: str, max_bytes: int) -> bytes:
+        try:
+            url = self._get(f"{GRAPH}/{settings.WHATSAPP_GRAPH_VERSION}/{media_id}").json()["url"]
+            parts = urlsplit(url)
+        except (ValueError, KeyError, TypeError) as exc:
+            raise TransientError("whatsapp: media without url", code="whatsapp_bad_response") from exc
+        if parts.scheme != "https" or not (parts.hostname or "").endswith(MEDIA_HOSTS):
+            raise PermanentError("whatsapp: unexpected media host", code="media_host")
+        content = b""
+        try:
+            with self._get(url, stream=True, allow_redirects=False) as resp:
+                for chunk in resp.iter_content(64 * 1024):
+                    content += chunk
+                    if len(content) > max_bytes:
+                        raise PermanentError("whatsapp: media too large", code="media_too_large")
+        except requests.exceptions.RequestException as exc:
+            raise TransientError("whatsapp: download interrupted", code="whatsapp_unreachable") from exc
+        return content
 
     def send_otp(self, to, template, language, code):
         param = [{"type": "text", "text": code}]

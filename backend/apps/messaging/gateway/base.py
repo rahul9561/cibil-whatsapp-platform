@@ -62,6 +62,10 @@ class WhatsAppGateway(ABC):
         """Upload a file to WhatsApp's media store; returns a media id (no public URL is created)."""
 
     @abstractmethod
+    def download_media(self, media_id: str, max_bytes: int) -> bytes:
+        """A photo or file the customer sent. PermanentError("media_too_large") above the limit."""
+
+    @abstractmethod
     def send_otp(self, to: str, template: str, language: str, code: str) -> SendResult:
         """Authentication template with a "copy code" button."""
 
