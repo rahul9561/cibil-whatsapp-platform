@@ -120,9 +120,9 @@ inspected before any change, and nothing is overwritten without confirmation.
   no record / several PANs / provider down also fall back to typing. Everything else in the prefill response
   (addresses, e-mail, other IDs) is discarded. `PREFILL_BY_MOBILE`, `PREFILL_MAX_PER_DAY`.
 - Alternate mobile number: if nothing is found for the WhatsApp number, or the customer taps "No, not me",
-  the bot asks for another number (up to 2 per request, each counting toward `PREFILL_MAX_PER_DAY`). Nothing
-  from that lookup is shown until the customer types the matching PAN (one attempt; a mismatch falls back to
-  typing details), so a number can't be used to find out whose it is. The proven number is stored
+  the bot shows "Use another number" (up to 2 per request, each counting toward `PREFILL_MAX_PER_DAY`). Nothing
+  from that lookup is shown until the customer types the code sent to that number on WhatsApp (10 minutes, 3
+  attempts, capped sends; `ALT_MOBILE_VERIFY=pan` asks for the matching PAN instead), so a number can't be used to find out whose it is. The proven number is stored
   encrypted on the request (`ReportRequest.applicant_mobile`) and sent to the bureau instead of the WhatsApp
   number. "Type my details" is always offered.
 - To confirm with Surepass: the prefill "not found" response;  sandbox URL; accepted gender values; the response for "no credit history";

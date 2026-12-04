@@ -39,6 +39,8 @@ Tick every item before real customers are let in. Items marked **(blocking)** ar
       (document header) and `report_expired_v1` **approved** (submit with
       `backend/scripts/submit_whatsapp_templates.py --submit`, check with `--status`); one real conversation
       completed.
+- [ ] Authentication template `otp_verification_v1` approved (`submit_whatsapp_templates.py --submit --only
+      alt_otp`); until then set `ALT_MOBILE_VERIFY=pan`, or codes for alternate numbers can't be sent
 - [ ] Re-checked against current vendor docs: Razorpay duplicate-`reference_id` error and link-list filter;
       WhatsApp Graph API version and error codes.
 

@@ -125,6 +125,9 @@ PREFILL_PROVIDER = env("PREFILL_PROVIDER", default="")
 # Use prefill when the provider supports it: the customer only confirms details instead of typing them.
 PREFILL_BY_MOBILE = env.bool("PREFILL_BY_MOBILE", default=True)
 PREFILL_MAX_PER_DAY = env.int("PREFILL_MAX_PER_DAY", default=3)  # paid lookups per WhatsApp number per day
+# How a customer proves an alternate mobile number is theirs: "otp" (code sent to it on WhatsApp; needs the
+# approved otp_verification_v1 template) or "pan" (they type the PAN the bureau links to it).
+ALT_MOBILE_VERIFY = env("ALT_MOBILE_VERIFY", default="otp")
 # Hosts the report PDF may be downloaded from (the sample response links to an S3 bucket).
 SUREPASS_PDF_HOSTS = env.list("SUREPASS_PDF_HOSTS", default=["amazonaws.com"])
 # SmartAuth "bureau B" CIBIL report API (CREDIT_PROVIDER=smartauth): PDF made here by befisc_reportforge.

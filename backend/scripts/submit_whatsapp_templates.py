@@ -35,7 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # backend/, for apps.messaging.templates
 
-from apps.messaging.templates import TEMPLATES, TemplateDef  # noqa: E402
+from apps.messaging.templates import OTP_EXPIRY_MINUTES, TEMPLATES, TemplateDef  # noqa: E402
 
 GRAPH = "https://graph.facebook.com"
 TIMEOUT = 30
@@ -46,6 +46,18 @@ HANDLE_PLACEHOLDER = "<header handle from the sample PDF upload>"
 
 
 def build_payload(t: TemplateDef, header_handle: str | None = None) -> dict:
+    if t.category == "AUTHENTICATION":  # Meta supplies the wording; only these options are allowed
+        components = [
+            {"type": "BODY", "add_security_recommendation": True},
+            {"type": "FOOTER", "code_expiration_minutes": OTP_EXPIRY_MINUTES},
+            {"type": "BUTTONS", "buttons": [{"type": "OTP", "otp_type": "COPY_CODE", "text": "Copy code"}]},
+        ]
+        return {
+            "name": t.default_name,
+            "language": t.language,
+            "category": t.category,
+            "components": components,
+        }
     components: list[dict] = []
     if t.has_document_header:
         components.append(

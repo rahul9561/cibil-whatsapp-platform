@@ -78,7 +78,7 @@ def test_not_me_discards_the_lookup_and_asks_for_own_details():
     say(wa, button="agree")
     r = say(wa, button="not_me")
     assert "discarded" in texts(r) and state(wa) == S.ASK_ALT_MOBILE  # maybe a recycled number
-    assert r[-1]["buttons"] == ["type_details", "reset"]
+    assert r[-1]["buttons"] == ["alt_number", "type_details", "reset"]
     assert cache.get(f"prefill-pending:{customer(wa).pk}") is None
     assert customer(wa).pan == ""
     say(wa, button="type_details")

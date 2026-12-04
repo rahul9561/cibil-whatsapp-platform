@@ -17,6 +17,7 @@ PLACEHOLDER = re.compile(r"\{\{(\d+)\}\}")
 # Meta rejects body parameters containing newlines or tabs, or more than four consecutive spaces.
 _BAD_PARAM = re.compile(r"[\n\r\t]| {5,}")
 MAX_PARAM_LENGTH = 1024
+OTP_EXPIRY_MINUTES = 10  # stated by the authentication template; same as conversations.alt_otp.TTL
 
 
 @dataclass(frozen=True)
@@ -104,6 +105,17 @@ TEMPLATES: dict[str, TemplateDef] = {
             body_examples=("CR-9EW5HDYN",),
             footer="Reply HELP for assistance",
             used_by=("reports.maintenance.expire_stale_requests (unpaid after validity)",),
+        ),
+        # Authentication template: Meta writes the text itself, we only choose the options (see build_payload
+        # in scripts/submit_whatsapp_templates.py). `body` mirrors Meta's fixed wording.
+        TemplateDef(
+            key="alt_otp",
+            default_name="otp_verification_v1",
+            env_var="WA_TEMPLATE_ALT_OTP",
+            category="AUTHENTICATION",
+            body="*{{1}}* is your verification code.",
+            body_examples=("123456",),
+            used_by=("conversations.bot (code sent to an alternate mobile number)",),
         ),
     )
 }

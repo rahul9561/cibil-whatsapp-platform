@@ -65,6 +65,12 @@ services:
              python manage.py runserver 0.0.0.0:8000"
     ports:
       - "127.0.0.1:8000:8000"
+    healthcheck:  # the image's own check uses the production port (8100)
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/healthz', timeout=3)\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
 
   worker:
     <<: *backend

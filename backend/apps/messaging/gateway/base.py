@@ -62,4 +62,8 @@ class WhatsAppGateway(ABC):
         """Upload a file to WhatsApp's media store; returns a media id (no public URL is created)."""
 
     @abstractmethod
+    def send_otp(self, to: str, template: str, language: str, code: str) -> SendResult:
+        """Authentication template with a "copy code" button."""
+
+    @abstractmethod
     def send_document(self, to: str, media_id: str, filename: str, caption: str = "") -> SendResult: ...

@@ -63,6 +63,9 @@ class MockWhatsAppGateway(WhatsAppGateway):
         cache.set(MEDIA_KEY + media_id, {"size": len(content), "mime": mime_type}, timeout=60 * 60)
         return media_id
 
+    def send_otp(self, to, template, language, code):
+        return self._record(to, "otp", template=template, language=language, code=code)
+
     def send_document(self, to, media_id, filename, caption=""):
         if cache.get(MEDIA_KEY + media_id) is None:
             raise PermanentError("unknown media id", code="media_not_found")

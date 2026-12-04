@@ -158,6 +158,23 @@ class CloudApiWhatsAppGateway(WhatsAppGateway):
             raise TransientError("whatsapp: media upload returned no id", code="whatsapp_bad_response")
         return body["id"]
 
+    def send_otp(self, to, template, language, code):
+        param = [{"type": "text", "text": code}]
+        return self._send(
+            to,
+            {
+                "type": "template",
+                "template": {
+                    "name": template,
+                    "language": {"code": language},
+                    "components": [
+                        {"type": "body", "parameters": param},
+                        {"type": "button", "sub_type": "url", "index": "0", "parameters": param},
+                    ],
+                },
+            },
+        )
+
     def send_document(self, to, media_id, filename, caption=""):
         return self._send(
             to,

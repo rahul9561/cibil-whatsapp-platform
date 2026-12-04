@@ -2,7 +2,7 @@
 
 Mock prefill (mock_no_otp) by the number's last digit: 9 = no record, 8 = provider down, else RAHUL SHARMA
 with PAN "PFILL" + last 4 digits + "P", male. Details found for a typed number are only used after the
-customer types the matching PAN, and nothing from that lookup is shown before.
+customer proves it is theirs (PAN here, the WhatsApp code in test_alternate_otp.py).
 """
 
 import pytest
@@ -28,6 +28,7 @@ def prefill_provider(settings):
     settings.CREDIT_PROVIDER = "mock_no_otp"
     settings.PREFILL_BY_MOBILE = True
     settings.PREFILL_MAX_PER_DAY = 10
+    settings.ALT_MOBILE_VERIFY = "pan"
 
 
 @pytest.fixture
@@ -60,10 +61,21 @@ def start(wa=OWN_NO_RECORD):
     return say(wa, button="agree")
 
 
+def start_other():
+    """Nothing found for the WhatsApp number, customer taps "Use another number"."""
+    start()
+    return say(OWN_NO_RECORD, button="alt_number")
+
+
 def test_not_found_offers_another_number_and_the_report_uses_it(fetched_mobiles):
     r = start()
     assert "couldn't find any credit details linked to this WhatsApp number (+91 98******29)" in texts(r)
-    assert state(OWN_NO_RECORD) == S.ASK_ALT_MOBILE and r[-1]["buttons"] == ["type_details", "reset"]
+    assert state(OWN_NO_RECORD) == S.ASK_ALT_MOBILE and r[-1]["buttons"] == [
+        "alt_number",
+        "type_details",
+        "reset",
+    ]
+    say(OWN_NO_RECORD, button="alt_number")
 
     r = say(OWN_NO_RECORD, ALT)
     shown = texts(r)
@@ -93,7 +105,7 @@ def test_not_found_offers_another_number_and_the_report_uses_it(fetched_mobiles)
 
 
 def test_wrong_pan_discards_the_lookup_without_a_second_try(fetched_mobiles):
-    start()
+    start_other()
     say(OWN_NO_RECORD, ALT)
     r = say(OWN_NO_RECORD, "ABCDE1234F")
     shown = texts(r)
@@ -109,7 +121,7 @@ def test_wrong_pan_discards_the_lookup_without_a_second_try(fetched_mobiles):
 
 
 def test_alternate_number_not_found_either_then_tries_run_out():
-    start()
+    start_other()
     r = say(OWN_NO_RECORD, "9876540019")
     assert "couldn't find any credit details linked to +91 98******19 either" in texts(r)
     assert state(OWN_NO_RECORD) == S.ASK_ALT_MOBILE  # one more try
@@ -120,7 +132,7 @@ def test_alternate_number_not_found_either_then_tries_run_out():
 
 
 def test_invalid_own_and_repeated_numbers_are_not_looked_up():
-    start()
+    start_other()
     r = say(OWN_NO_RECORD, "12345")
     assert "valid Indian mobile number" in texts(r) and state(OWN_NO_RECORD) == S.ASK_ALT_MOBILE
     r = say(OWN_NO_RECORD, "+91 98000 22229")  # their own WhatsApp number again
@@ -137,19 +149,20 @@ def test_not_me_offers_another_number():
     r = say(wa, button="not_me")
     assert "discarded" in texts(r) and "different mobile number" in texts(r)
     assert state(wa) == S.ASK_ALT_MOBILE
+    say(wa, button="alt_number")
     say(wa, ALT)
     r = say(wa, ALT_PAN)
     assert "Is this you?" in texts(r)
 
 
 def test_provider_down_on_the_alternate_number_falls_back_to_typing():
-    start()
+    start_other()
     r = say(OWN_NO_RECORD, "9876540018")  # 8 = provider down
     assert "couldn't look up your details right now" in texts(r) and state(OWN_NO_RECORD) == S.ASK_NAME
 
 
 def test_typed_number_and_pan_never_reach_the_message_history():
-    start()
+    start_other()
     say(OWN_NO_RECORD, ALT)
     say(OWN_NO_RECORD, ALT_PAN)
     inbound = list(

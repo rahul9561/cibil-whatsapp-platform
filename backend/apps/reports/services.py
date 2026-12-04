@@ -157,15 +157,15 @@ class ReportService:
         )
         return result
 
-    def use_alternate_mobile(self, request_id, mobile: str) -> None:
-        """The customer proved an alternate number (matching PAN): the bureau gets that number."""
+    def use_alternate_mobile(self, request_id, mobile: str, *, verified_by: str) -> None:
+        """The customer proved an alternate number (OTP or matching PAN): the bureau gets that number."""
         with transaction.atomic():
             req = ReportRequest.objects.select_for_update().get(pk=request_id)
             if req.report_status != ReportStatus.CONSENTED:
                 raise InvalidTransition(f"{req.public_ref}: mobile can't change in {req.report_status}")
             req.applicant_mobile = mobile
             req.save(update_fields=["applicant_mobile", "updated_at"])
-            _system("report.alternate_mobile", req, verified_by="pan_match")  # the number itself: encrypted
+            _system("report.alternate_mobile", req, verified_by=verified_by)  # the number itself: encrypted
 
     def record_consent(
         self, request_id, *, text_version: str, text: str, wa_message_id: str = ""

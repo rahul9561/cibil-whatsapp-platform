@@ -33,18 +33,26 @@ def load_script():
 
 
 def test_registry_matches_settings_and_the_four_templates():
-    assert set(TEMPLATES) == {"payment_link", "payment_reminder", "report_delivery", "report_expired"}
+    assert set(TEMPLATES) == {
+        "payment_link",
+        "payment_reminder",
+        "report_delivery",
+        "report_expired",
+        "alt_otp",
+    }
     assert {k: t.default_name for k, t in TEMPLATES.items()} == settings.WHATSAPP_TEMPLATES
     assert {k: t.param_count for k, t in TEMPLATES.items()} == {
         "payment_link": 3,
         "payment_reminder": 3,
         "report_delivery": 1,
         "report_expired": 1,
+        "alt_otp": 1,
     }
     assert [k for k, t in TEMPLATES.items() if t.has_document_header] == ["report_delivery"]
     for t in TEMPLATES.values():
         check_definition(t)
-        assert t.category == "UTILITY" and t.language == settings.WHATSAPP_TEMPLATE_LANGUAGE
+        assert t.category == ("AUTHENTICATION" if t.key == "alt_otp" else "UTILITY")
+        assert t.language == settings.WHATSAPP_TEMPLATE_LANGUAGE
 
 
 def test_env_overrides_the_template_name():
@@ -146,6 +154,10 @@ def test_script_payloads_have_examples_for_every_variable():
     script = load_script()
     for t in TEMPLATES.values():
         payload = script.build_payload(t, header_handle="4::handle")
+        if t.category == "AUTHENTICATION":  # Meta writes the text: no body text or examples allowed
+            assert [c["type"] for c in payload["components"]] == ["BODY", "FOOTER", "BUTTONS"]
+            assert "text" not in payload["components"][0] and payload["category"] == "AUTHENTICATION"
+            continue
         body = next(c for c in payload["components"] if c["type"] == "BODY")
         assert body["text"] == t.body and len(body["example"]["body_text"][0]) == t.param_count
         assert payload["name"] == t.default_name and payload["category"] == "UTILITY"

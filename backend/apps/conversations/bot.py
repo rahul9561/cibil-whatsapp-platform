@@ -36,6 +36,7 @@ from apps.reports.providers import enabled_report_types, get_prefill_provider
 from apps.reports.providers.base import VerifyOutcome
 from apps.reports.services import OtpResendLimit, PrefillLimitReached, ReportService
 
+from . import alt_otp
 from . import copy as _en
 from .i18n import LANGUAGE_BUTTON_PREFIX, LANGUAGE_COMMANDS, LANGUAGE_MENU, copy_for, parse_language
 from .models import Conversation
@@ -52,6 +53,7 @@ SENSITIVE_STATES = {
     S.ASK_DOB: "[date of birth]",
     S.ASK_ALT_MOBILE: "[mobile]",
     S.VERIFY_ALT_PAN: "[PAN]",
+    S.VERIFY_ALT_OTP: OTP_PLACEHOLDER,
     S.AWAITING_OTP: OTP_PLACEHOLDER,
     S.OTP_FAILED: OTP_PLACEHOLDER,
 }
@@ -85,7 +87,7 @@ def load_pending(customer) -> dict | None:
 
 
 def is_unverified_alternate(pending: dict | None) -> bool:
-    """Details found for a number the customer typed are hidden until they type the matching PAN."""
+    """Details found for a number the customer typed are hidden until they prove it is theirs (OTP/PAN)."""
     return bool(pending and pending.get("mobile") and not pending.get("verified"))
 
 
@@ -103,6 +105,7 @@ ALT_MOBILE_PURPOSE = "conversation.alt_mobile"
 
 def clear_pending(customer) -> None:
     cache.delete(_pending_key(customer))
+    alt_otp.clear(customer)  # a code is only good for the details it was sent for
 
 
 @dataclass
@@ -268,6 +271,8 @@ class Bot:
             return
         self.conv.active_report_request = req
         if created:
+            # Alternate-number tries are counted per request.
+            self.conv.context = {k: v for k, v in self.conv.context.items() if not k.startswith("alt_")}
             self.say(self.t.WELCOME)
             self.start_details()
         else:
@@ -369,7 +374,7 @@ class Bot:
             elif self.conv.state == S.FETCHING_REPORT:
                 self.start_direct_fetch(req, self.t.STILL_FETCHING)
             elif is_unverified_alternate(load_pending(self.customer)):
-                self.ask_alt_pan(mask_phone(load_pending(self.customer)["mobile"]))
+                self.verify_alternate(load_pending(self.customer), resend=False)
             elif load_pending(self.customer):
                 self.prompt_confirm(pending=load_pending(self.customer))
             elif self.details_complete():
@@ -495,11 +500,19 @@ class Bot:
         if self.alt_tries_left() <= 0:
             return self.type_details(f"{intro}\n\n{self.t.ALT_NO_MORE_TRIES}")
         self.go(S.ASK_ALT_MOBILE)
-        self.say(f"{intro}\n\n{self.t.ASK_ALT_MOBILE}", self.t.BTN_TYPE_DETAILS, self.t.BTN_RESET)
+        self.say(intro, self.t.BTN_OTHER_NUMBER, self.t.BTN_TYPE_DETAILS, self.t.BTN_RESET)
+
+    def prompt_alt_mobile(self):
+        """Ask for the number. This text carries the customer's permission to look it up, so no number is
+        used before it was shown."""
+        self.conv.context = {**self.conv.context, "alt_prompted": True}
+        self.say(self.t.ASK_ALT_MOBILE, self.t.BTN_TYPE_DETAILS, self.t.BTN_RESET)
 
     def on_ask_alt_mobile(self, choice, reply_id):
         if (reply_id or choice.lower()) in {"type_details", "type my details"}:
             return self.type_details()
+        if reply_id == "alt_number" or not self.conv.context.get("alt_prompted"):
+            return self.prompt_alt_mobile()
         mobile = clean_mobile(choice)
         if not mobile:
             return self.say(self.t.INVALID_MOBILE, self.t.BTN_TYPE_DETAILS)
@@ -512,11 +525,67 @@ class Bot:
 
     def _alternate_result(self, mobile: str, found):
         masked = mask_phone(mobile)
-        if found is None or not found.pan:  # without a PAN there is nothing to prove ownership with
+        by_pan = settings.ALT_MOBILE_VERIFY == "pan"
+        if found is None or (by_pan and not found.pan):  # no PAN: nothing to prove ownership with
             return self.offer_alt_mobile(self.t.ALT_NOT_FOUND.format(mobile=masked))
         pending = {"full_name": found.full_name, "pan": found.pan, "gender": found.gender}
         save_pending(self.customer, {**pending, "mobile": mobile, "verified": False})
-        self.ask_alt_pan(masked)
+        self.verify_alternate(load_pending(self.customer))
+
+    def verify_alternate(self, pending: dict, resend: bool = True):
+        """Details were found for another number: prove it is theirs before anything is shown."""
+        if settings.ALT_MOBILE_VERIFY == "pan":
+            return self.ask_alt_pan(mask_phone(pending["mobile"]))
+        if not resend and alt_otp.is_active(self.customer):  # e.g. HI while a code is on its way
+            return self.ask_alt_otp(pending["mobile"])
+        return self.send_alt_otp(pending)
+
+    def ask_alt_otp(self, mobile: str):
+        self.go(S.VERIFY_ALT_OTP)
+        self.say(self.t.ALT_OTP_SENT.format(mobile=mask_phone(mobile)), *self.alt_otp_buttons())
+
+    def alt_otp_buttons(self) -> list:
+        """The other number may not be on WhatsApp, so a different one is offered while tries remain."""
+        other = [self.t.BTN_OTHER_NUMBER] if self.alt_tries_left() > 0 else []
+        return [self.t.BTN_RESEND, *other, self.t.BTN_TYPE_DETAILS]
+
+    def send_alt_otp(self, pending: dict):
+        mobile = pending["mobile"]
+        try:
+            code = alt_otp.issue(self.customer, mobile)
+            MessagingService().send_otp(self.customer, to=mobile, code=code, related_request=self.request)
+        except (alt_otp.OtpSendLimit, TransientError, PermanentError):
+            # Not on WhatsApp, template not approved, or too many codes today: never skip the check.
+            clear_pending(self.customer)
+            return self.offer_alt_mobile(self.t.ALT_OTP_NOT_SENT.format(mobile=mask_phone(mobile)))
+        return self.ask_alt_otp(mobile)
+
+    def on_verify_alt_otp(self, choice, reply_id):
+        answer = (reply_id or choice).strip().lower()
+        if answer in {"type_details", "type my details"}:
+            return self.type_details()
+        if answer == "alt_number" and self.alt_tries_left() > 0:
+            clear_pending(self.customer)
+            self.go(S.ASK_ALT_MOBILE)
+            return self.prompt_alt_mobile()
+        pending = load_pending(self.customer)
+        if not pending or not pending.get("mobile"):  # expired (30 min): start the typed route
+            return self.type_details(self.t.PREFILL_NOT_FOUND)
+        if answer == "resend":
+            return self.send_alt_otp(pending)
+        if not choice.isdigit():
+            return self.say(self.t.OTP_NOT_NUMERIC, *self.alt_otp_buttons())
+        outcome, left = alt_otp.verify(self.customer, pending["mobile"], choice)
+        if outcome == "expired":
+            return self.say(self.t.OTP_EXPIRED, *self.alt_otp_buttons())
+        if outcome == "wrong":
+            return self.say(self.t.OTP_INVALID.format(left=left), *self.alt_otp_buttons())
+        if outcome == "locked":
+            audit.record("report.alternate_mobile_rejected", actor_type=ActorType.SYSTEM, obj=self.request)
+            return self.type_details(self.t.ALT_OTP_LOCKED)
+        pending["verified"], pending["verified_by"] = True, "otp"
+        save_pending(self.customer, pending)
+        return self.show_pending(pending)
 
     def ask_alt_pan(self, masked_mobile: str):
         # Nothing from the lookup is shown yet: a stranger's number must not reveal whose it is.
@@ -550,7 +619,9 @@ class Bot:
         c.gender = pending.get("gender") or c.gender
         c.save(update_fields=["full_name", "pan", "pan_hash", "gender", "updated_at"])
         if pending.get("mobile") and pending.get("verified"):
-            self.reports.use_alternate_mobile(self.request.pk, pending["mobile"])
+            self.reports.use_alternate_mobile(
+                self.request.pk, pending["mobile"], verified_by=pending.get("verified_by", "pan_match")
+            )
 
     def consent(self) -> tuple[str, str]:
         """(version, exact text) for the active provider: the OTP promise only appears when it is true."""
@@ -576,7 +647,7 @@ class Bot:
         answer = choice.lower()
         pending = load_pending(self.customer)
         if is_unverified_alternate(pending):
-            pending = None  # never confirmed without the PAN check
+            pending = None  # never confirmed without the ownership check
         req = self.request
         consented = bool(req and req.report_status == ReportStatus.CONSENTED)
         if answer in {"confirm", "yes", "y", "1", "yes, that's me"}:

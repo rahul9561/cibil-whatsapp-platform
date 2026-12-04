@@ -21,6 +21,7 @@ class ConversationState(models.TextChoices):
     CONFIRM_DETAILS = "confirm_details", "Confirming details"
     ASK_ALT_MOBILE = "ask_alt_mobile", "Asking an alternate mobile number"
     VERIFY_ALT_PAN = "verify_alt_pan", "Verifying PAN for an alternate number"
+    VERIFY_ALT_OTP = "verify_alt_otp", "Verifying an alternate number by OTP"
     CHOOSE_REPORT = "choose_report", "Choosing CIBIL or CRIF"
     AWAITING_CONSENT = "awaiting_consent", "Awaiting consent"
     OTP_REQUESTING = "otp_requesting", "Requesting OTP"

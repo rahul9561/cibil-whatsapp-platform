@@ -163,8 +163,8 @@ BTN_NOT_ME = ("not_me", "No, not me")
 PREFILL_LIMIT = "You've reached today's limit for automatic look-ups, so please type your details."
 
 # Alternate mobile number: offered when nothing is found for the WhatsApp number, or the details found
-# belong to someone else. Details found for another number are only used after the customer types the
-# matching PAN, so nobody can see who a number belongs to.
+# belong to someone else. Details found for another number are only used after the customer proves it
+# (code sent to that number, or the matching PAN), so nobody can see who a number belongs to.
 OWN_NUMBER_NOT_FOUND = (
     "We couldn't find any credit details linked to this WhatsApp number ({mobile}).\n\n"
     "Is your credit history linked to a different mobile number, for example the one registered with "
@@ -195,3 +195,14 @@ ALT_PAN_MISMATCH = (
 )
 TYPE_DETAILS = "Sure, please type your details."
 BTN_TYPE_DETAILS = ("type_details", "Type my details")
+BTN_OTHER_NUMBER = ("alt_number", "Use another number")
+ALT_OTP_SENT = (
+    "We found details linked to {mobile}. To confirm the number is yours, we've sent a 6-digit code to it on "
+    "WhatsApp. Please type the code here."
+)
+ALT_OTP_NOT_SENT = (
+    "We couldn't send a verification code to {mobile}, so we can't use it. The number must be on WhatsApp."
+)
+ALT_OTP_LOCKED = (
+    "Too many incorrect codes, so we haven't used the details for that number. Please type your own details."
+)

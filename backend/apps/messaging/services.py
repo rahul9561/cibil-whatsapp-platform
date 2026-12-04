@@ -12,7 +12,7 @@ from apps.core.redaction import scrub
 
 from .gateway import get_whatsapp
 from .gateway.base import Button, OutsideServiceWindow
-from .models import Direction, MessageLog, MessageStatus, MessageType
+from .models import OTP_PLACEHOLDER, Direction, MessageLog, MessageStatus, MessageType
 from .templates import TemplateParamError, validate_params
 
 
@@ -169,6 +169,23 @@ class MessagingService:
             lambda: self.gw.send_template(
                 to, template_name, settings.WHATSAPP_TEMPLATE_LANGUAGE, template_params
             ),
+        )
+
+    def send_otp(self, customer, *, to: str, code: str, related_request=None) -> MessageLog:
+        """Send a one-time code to `to` (a number the customer claims). The log keeps a placeholder: neither
+        the code nor the other number is stored."""
+        template = settings.WHATSAPP_TEMPLATES["alt_otp"]
+        row, _ = self._claim(
+            customer,
+            idempotency_key=None,
+            msg_type=MessageType.TEMPLATE,
+            related_request=related_request,
+            sent_by=None,
+            template_name=template,
+            body=OTP_PLACEHOLDER,
+        )
+        return self._dispatch(
+            row, lambda: self.gw.send_otp(to, template, settings.WHATSAPP_TEMPLATE_LANGUAGE, code)
         )
 
     def send_document(
