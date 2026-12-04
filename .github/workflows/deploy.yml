@@ -9,7 +9,7 @@ on:
       - "backend/**"
       - "infrastructure/docker/backend.Dockerfile"
       - "infrastructure/compose/docker-compose.prod.yml"
-      - ".github/workflows/backend-deploy.yml"
+      - ".github/workflows/deploy.yml"
 
   workflow_dispatch:
 
@@ -173,7 +173,7 @@ jobs:
 
               STATUS=$($COMPOSE ps web --format json | grep -o '"Health":"[^"]*"' | head -1 || true)
 
-              if echo "$STATUS" | grep -q "healthy"; then
+              if echo "$STATUS" | grep -q '"Health":"healthy"'; then
                 HEALTHY=1
                 break
               fi
@@ -191,6 +191,21 @@ jobs:
             fi
 
             echo "Backend health check passed!"
+
+            # The new code must really be running, in all three containers.
+            for SERVICE in web worker beat; do
+              CONTAINER=$($COMPOSE ps -q "$SERVICE")
+              RUNNING=$(docker inspect --format '{{.Config.Image}}' "$CONTAINER" || true)
+              echo "$SERVICE runs $RUNNING"
+              if [ "$RUNNING" != "cibil-backend:$IMAGE_TAG" ]; then
+                echo "ERROR: $SERVICE is not running the new image!"
+                exit 1
+              fi
+            done
+
+            # A manual "docker compose up -d" on the server has no IMAGE_TAG and uses :latest.
+            # Without this it would bring back an old version.
+            docker tag "cibil-backend:$IMAGE_TAG" cibil-backend:latest
 
             # --------------------------------
             # FINAL STATUS
