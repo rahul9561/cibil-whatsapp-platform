@@ -181,6 +181,8 @@ FOLLOWUP_REMINDER_OFFSETS_HOURS = [
 ]
 # Follow-up automation (Phase 8)
 REMINDER_DISPATCH_BATCH = env.int("REMINDER_DISPATCH_BATCH", default=100)
+# Open a follow-up for every customer who starts a request (a lead), not only once a payment link exists.
+FOLLOWUP_ALL_LEADS = env.bool("FOLLOWUP_ALL_LEADS", default=True)
 FOLLOWUP_ESCALATE_AFTER_HOURS = env.int("FOLLOWUP_ESCALATE_AFTER_HOURS", default=48)  # unpaid this long...
 FOLLOWUP_ESCALATE_QUIET_HOURS = env.int(
     "FOLLOWUP_ESCALATE_QUIET_HOURS", default=24

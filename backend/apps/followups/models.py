@@ -1,4 +1,4 @@
-"""Follow-up of generated-but-unpaid reports (ARCHITECTURE §7).
+"""Follow-up of every lead: from the first message on WhatsApp until paid (ARCHITECTURE §7).
 
 Follow-up status is independent of report and payment status.
 """

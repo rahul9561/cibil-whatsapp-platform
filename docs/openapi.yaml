@@ -611,6 +611,16 @@ paths:
         explode: true
         style: form
       - in: query
+        name: stage
+        schema:
+          type: string
+          enum:
+          - lead
+          - payment
+        description: |-
+          * `lead` - Lead (no payment link yet)
+          * `payment` - Payment link sent
+      - in: query
         name: status
         schema:
           type: array
@@ -756,6 +766,16 @@ paths:
         explode: true
         style: form
       - in: query
+        name: stage
+        schema:
+          type: string
+          enum:
+          - lead
+          - payment
+        description: |-
+          * `lead` - Lead (no payment link yet)
+          * `payment` - Payment link sent
+      - in: query
         name: status
         schema:
           type: array
@@ -841,6 +861,16 @@ paths:
           * `3` - High
         explode: true
         style: form
+      - in: query
+        name: stage
+        schema:
+          type: string
+          enum:
+          - lead
+          - payment
+        description: |-
+          * `lead` - Lead (no payment link yet)
+          * `payment` - Payment link sent
       - in: query
         name: status
         schema:
@@ -941,6 +971,16 @@ paths:
         explode: true
         style: form
       - in: query
+        name: stage
+        schema:
+          type: string
+          enum:
+          - lead
+          - payment
+        description: |-
+          * `lead` - Lead (no payment link yet)
+          * `payment` - Payment link sent
+      - in: query
         name: status
         schema:
           type: array
@@ -1026,6 +1066,16 @@ paths:
           * `3` - High
         explode: true
         style: form
+      - in: query
+        name: stage
+        schema:
+          type: string
+          enum:
+          - lead
+          - payment
+        description: |-
+          * `lead` - Lead (no payment link yet)
+          * `payment` - Payment link sent
       - in: query
         name: status
         schema:
@@ -2274,6 +2324,14 @@ components:
         amount_paise:
           type: integer
           readOnly: true
+        stage:
+          type: string
+          description: 'lead: stopped before a payment link was sent; payment: the
+            link was sent, not paid yet.'
+          readOnly: true
+        report_status:
+          type: string
+          readOnly: true
         status:
           $ref: '#/components/schemas/FollowUpStatusEnum'
         assigned_to:
@@ -2332,6 +2390,8 @@ components:
       - next_reminder_at
       - report_ref
       - report_request
+      - report_status
+      - stage
     FollowUpStatusEnum:
       enum:
       - open

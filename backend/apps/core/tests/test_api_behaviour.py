@@ -427,7 +427,7 @@ def test_dashboard_funnel_and_revenue():
     assert summary["today"]["started"] == 3 and summary["today"]["generated"] == 2
     assert summary["today"]["payments"] == 1 and summary["today"]["revenue_paise"] == 9900
     assert summary["unpaid"] == {"count": 1, "value_paise": 9900}
-    assert summary["followups"]["open"] == 1
+    assert summary["followups"]["open"] == 2  # the unpaid link and the lead that stopped early
 
     stages = admin.get("/api/v1/analytics/funnel").json()["stages"]
     assert stages == {

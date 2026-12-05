@@ -64,6 +64,11 @@ function Priority({ value }) {
 
 const CHANNEL_ICON = { call: Phone, whatsapp: MessageCircle, other: StickyNote };
 
+// lead: stopped before a payment link was sent; payment: link sent, not paid yet.
+function Stage({ value }) {
+  return value === "lead" ? <Badge tone="slate">Lead</Badge> : <Badge tone="amber">Payment pending</Badge>;
+}
+
 export function FollowUps() {
   const navigate = useNavigate();
   const list = useList("follow-ups", { open: "true" });
@@ -76,6 +81,8 @@ export function FollowUps() {
       render: (r) => <span className="mono font-semibold">{r.report_ref}</span>,
     },
     { key: "customer_phone", title: "Customer" },
+    { key: "stage", title: "Stage", render: (r) => <Stage value={r.stage} /> },
+    { key: "report_status", title: "Where they stopped", render: (r) => <Badge value={r.report_status} /> },
     {
       key: "amount_paise",
       title: "Amount",
@@ -114,12 +121,14 @@ export function FollowUps() {
     <>
       <PageHeader
         title="Follow-ups"
-        subtitle="Customers whose report is ready but not paid yet. Call or message them, then note what happened."
+        subtitle="Everyone who started on WhatsApp and hasn't paid yet. Call or message them, then note what happened."
         icon={PhoneCall}
       />
       <Hint id="followups" title="How to work this list">
-        Click a row to open it. After every call or chat, add a note with the outcome, and schedule a reminder
-        if the customer asks you to call back.
+        A lead appears here as soon as the customer starts on WhatsApp. &ldquo;Lead&rdquo; means they stopped
+        before the payment link; &ldquo;Payment pending&rdquo; means the link was sent. Click a row to open
+        it. After every call or chat, add a note with the outcome, and schedule a reminder if the customer
+        asks you to call back.
       </Hint>
       <Card flush>
         <Filters>
@@ -142,6 +151,17 @@ export function FollowUps() {
                 ["", "Anyone"],
                 ["me", "Me"],
                 ["unassigned", "Unassigned"],
+              ]}
+            />
+          </Field>
+          <Field label="Stage">
+            <Select
+              value={filters.stage || ""}
+              onChange={(e) => setFilter("stage", e.target.value)}
+              options={[
+                ["", "Any"],
+                ["lead", "Lead (no payment link)"],
+                ["payment", "Payment pending"],
               ]}
             />
           </Field>
@@ -250,6 +270,8 @@ export function FollowUpDetail() {
           <DetailList
             rows={[
               ["Status", <Badge key="s" value={f.status} />],
+              ["Stage", <Stage key="st" value={f.stage} />],
+              ["Where they stopped", <Badge key="rs" value={f.report_status} />],
               ["Priority", <Priority key="p" value={f.priority} />],
               ["Escalation", f.escalation_level ? `Level ${f.escalation_level}` : "None"],
               ["Next reminder", dateTime(f.next_reminder_at)],

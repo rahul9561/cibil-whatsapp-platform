@@ -3,7 +3,7 @@
 import django_filters
 from django.contrib.auth import get_user_model
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Exists, Max, OuterRef
 from django.utils import timezone
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, status, viewsets
@@ -15,6 +15,7 @@ from apps.accounts.models import Role
 from apps.audit import service as audit
 from apps.core.api import CapabilityMixin, Conflict, agent_scope
 from apps.customers.pii import CustomerPhoneField, PiiAuditMixin
+from apps.payments.models import PaymentLink
 
 from .models import (
     OPEN_FOLLOWUP_STATUSES,
@@ -68,6 +69,8 @@ class FollowUpSerializer(serializers.ModelSerializer):
     amount_paise = serializers.IntegerField(source="report_request.price_paise", read_only=True)
     assigned_to_email = serializers.EmailField(source="assigned_to.email", read_only=True, default=None)
     last_note_at = serializers.DateTimeField(read_only=True)
+    report_status = serializers.CharField(source="report_request.report_status", read_only=True)
+    stage = serializers.SerializerMethodField()
 
     class Meta:
         model = FollowUp
@@ -78,6 +81,8 @@ class FollowUpSerializer(serializers.ModelSerializer):
             "customer",
             "customer_phone",
             "amount_paise",
+            "stage",
+            "report_status",
             "status",
             "assigned_to",
             "assigned_to_email",
@@ -101,6 +106,13 @@ class FollowUpSerializer(serializers.ModelSerializer):
         ]
         extra_kwargs = {"assigned_to": {"queryset": get_user_model().objects.filter(is_active=True)}}
 
+    def get_stage(self, obj) -> str:
+        """lead: stopped before a payment link was sent; payment: the link was sent, not paid yet."""
+        has_link = getattr(obj, "has_payment_link", None)
+        if has_link is None:
+            has_link = obj.report_request.payment_links.exists()
+        return "payment" if has_link else "lead"
+
     def validate_status(self, value):
         if value not in STAFF_SETTABLE and value != FollowUpStatus.ESCALATED:
             raise ValidationError("This status is set automatically.")
@@ -118,6 +130,10 @@ class FollowUpFilter(django_filters.FilterSet):
     assignee = django_filters.CharFilter(method="filter_assignee", label='User id, "me" or "unassigned"')
     overdue = django_filters.BooleanFilter(method="filter_overdue")
     priority = django_filters.MultipleChoiceFilter(choices=Priority.choices)
+    stage = django_filters.ChoiceFilter(
+        choices=[("lead", "Lead (no payment link yet)"), ("payment", "Payment link sent")],
+        method="filter_stage",
+    )
 
     class Meta:
         model = FollowUp
@@ -133,6 +149,9 @@ class FollowUpFilter(django_filters.FilterSet):
         if value == "unassigned":
             return qs.filter(assigned_to__isnull=True)
         return qs.filter(assigned_to_id=value)
+
+    def filter_stage(self, qs, name, value):
+        return qs.filter(has_payment_link=value == "payment")
 
     def filter_overdue(self, qs, name, value):
         cond = {
@@ -167,8 +186,9 @@ class FollowUpViewSet(
     }
 
     def get_queryset(self):
+        links = PaymentLink.objects.filter(report_request_id=OuterRef("report_request_id"))
         qs = FollowUp.objects.select_related("report_request__customer", "assigned_to").annotate(
-            last_note_at=Max("notes__created_at")
+            last_note_at=Max("notes__created_at"), has_payment_link=Exists(links)
         )
         return agent_scope(qs, self.request.user, "assigned_to")
 

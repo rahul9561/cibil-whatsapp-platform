@@ -104,6 +104,9 @@ class ReportService:
         except IntegrityError:  # lost a race with a concurrent start for the same customer
             return ReportRequest.objects.get(active_lock=customer.pk), False
         _system("report.started", req)
+        from apps.followups.services import FollowUpService
+
+        FollowUpService().open_lead(req)
         return req, True
 
     def prefill(self, request_id, mobile: str | None = None) -> Prefill | None:
@@ -339,6 +342,9 @@ class ReportService:
                     req.transition_to(ReportStatus.NO_HIT)
                     req.save()
                     _system("report.no_hit", req)
+                    from apps.followups.services import FollowUpService
+
+                    FollowUpService().close_unsellable(req, "No credit history: no report to sell")
                 return ReportStatus.NO_HIT
 
             if not result.pdf_bytes.startswith(b"%PDF-"):
@@ -423,7 +429,8 @@ class ReportService:
                 link.status = PaymentLinkStatus.CANCELLED
                 link.save(update_fields=["status"])
             followup = getattr(req, "followup", None)
-            if followup is not None and followup.is_open:
+            abandoned_lead = final_status == ReportStatus.EXPIRED and not req.payment_links.exists()
+            if followup is not None and followup.is_open and not abandoned_lead:
                 lost = final_status == ReportStatus.EXPIRED
                 followup.status = FollowUpStatus.CLOSED_LOST if lost else FollowUpStatus.CLOSED_MANUAL
                 followup.closed_at = timezone.now()

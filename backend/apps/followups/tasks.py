@@ -134,9 +134,10 @@ def escalate_overdue_followups() -> int:
         FollowUp.objects.filter(
             status__in=[s.value for s in OPEN_FOLLOWUP_STATUSES],
             escalation_level__lt=settings.FOLLOWUP_MAX_ESCALATION,
-            report_request__generated_at__lte=overdue_since,
+            report_request__payment_links__created_at__lte=overdue_since,  # leads are not escalated
         )
         .exclude(report_request__payment_links__status=PaymentLinkStatus.PAID)
+        .distinct()
         .annotate(last_note_at=Max("notes__created_at"))
         .filter(Q(last_note_at__isnull=True) | Q(last_note_at__lt=quiet))
         .filter(Q(escalated_at__isnull=True) | Q(escalated_at__lt=quiet))

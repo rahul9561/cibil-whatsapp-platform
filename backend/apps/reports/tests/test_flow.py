@@ -239,7 +239,8 @@ def test_no_hit_creates_no_payment_link():
     assert fetch_report_task.delay(str(req.pk)).get() == ReportStatus.NO_HIT
     req.refresh_from_db()
     assert req.report_status == ReportStatus.NO_HIT
-    assert not req.payment_links.exists() and not FollowUp.objects.exists()
+    assert not req.payment_links.exists()
+    assert FollowUp.objects.get(report_request=req).status == "closed_lost"  # the lead: nothing to sell
 
 
 # --- payment & delivery failure paths ------------------------------------------------------------------
