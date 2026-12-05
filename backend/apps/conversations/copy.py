@@ -50,6 +50,14 @@ PAN_CARD_LOCKED = (
     "That PDF is locked with a password, so we can't open it. Please send a photo or screenshot of the card, "
     "or type your answer to the last question."
 )
+PAN_CARD_NOT_NOW = (
+    "Sorry, I can't use a photo or file at this step. You can send a photo or PDF of your PAN card when I "
+    "ask for your details; for now, please type your reply."
+)
+PAYMENT_SCREENSHOT = (
+    "We can't check payment screenshots here. If you paid using our payment link, we'll confirm it "
+    "automatically within a few minutes and continue with your report."
+)
 PAN_CARD_LIMIT = "We can't read more photos today. Please type your answer to the last question."
 
 OTP_SENT = "We've sent an OTP to your registered mobile number {destination}. Please reply with the OTP."

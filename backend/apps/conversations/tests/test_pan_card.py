@@ -211,7 +211,10 @@ def test_unreadable_locked_or_missing_files_keep_the_question(chat, monkeypatch)
 def test_photos_are_ignored_elsewhere_or_when_switched_off(chat, settings):
     say("hi")
     send_card()
-    assert "only read text" in texts(send_card())  # asking gender now
+    assert state() == S.ASK_EXTRA and "read your PAN card" in texts(send_card())  # gender step: read again
+    say(button="male")
+    say(button="confirm")
+    assert "can't use a photo or file at this step" in texts(send_card())  # consent step
     settings.PAN_CARD_UPLOAD = False
     say("RESET")
     assert "photo or PDF" not in texts(say("hi"))
@@ -277,3 +280,46 @@ def test_reset_and_retention_delete_the_file(chat, settings):
     assert purge_expired_documents() == 1
     second.refresh_from_db()
     assert second.is_purged
+
+
+# --- with prefill (details looked up from the WhatsApp number) ------------------------------------------
+
+
+@pytest.fixture
+def prefill(chat, settings):
+    settings.PREFILL_BY_MOBILE = True
+    settings.PREFILL_MAX_PER_DAY = 10
+
+
+def test_card_replaces_details_found_for_the_number(prefill):
+    say("hi")
+    shown = texts(say(button="agree"))
+    assert "linked to your number" in shown and state() == S.CONFIRM_DETAILS
+    r = texts(send_card())
+    assert "read your PAN card" in r and state() == S.ASK_EXTRA
+    confirm = texts(say(button="female"))
+    assert (
+        "ABCPS1234F" in confirm and "RAHUL KUMAR SHARMA" in confirm
+    )  # card's details, not the looked-up ones
+    say(button="confirm")
+    c = customer()
+    assert (c.pan, c.full_name, c.gender) == ("ABCPS1234F", "RAHUL KUMAR SHARMA", "F")
+
+
+def test_number_without_a_record_offers_the_card(prefill):
+    wa = "919800055559"  # mock prefill: no record
+    simulate_inbound(wa, text="hi")
+    offer = texts(simulate_inbound(wa, reply_id="agree"))
+    assert "couldn't find any credit details" in offer and "photo or PDF of your PAN card" in offer
+    assert "read your PAN card" in texts(simulate_inbound(wa, text="m1", msg_type="image"))
+
+
+def test_payment_screenshot_gets_its_own_answer(chat, settings):
+    settings.PAYMENT_BEFORE_REPORT = True
+    say("hi")
+    send_card()
+    say(button="male")
+    say(button="confirm")
+    say(button="agree")
+    assert state() == S.AWAITING_PAYMENT
+    assert "can't check payment screenshots" in texts(send_card())

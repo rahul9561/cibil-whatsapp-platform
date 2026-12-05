@@ -116,8 +116,17 @@ RESETTABLE = {
 }
 ALT_MOBILE_PURPOSE = "conversation.alt_mobile"
 
-# While one of these is asked, a photo or PDF of the PAN card answers it (and the others).
-PAN_CARD_STATES = {S.ASK_NAME, S.ASK_PAN, S.ASK_DOB}
+# While one of these is asked, a photo or PDF of the PAN card answers it (and the others); the prompts for
+# them say so.
+PAN_CARD_PROMPTS = {S.ASK_NAME, S.ASK_PAN, S.ASK_DOB}
+# Every step where the customer's details are still open: the card replaces whatever was found or typed
+# (e.g. prefill found nothing, or someone else's details), and everything is confirmed again.
+PAN_CARD_STATES = PAN_CARD_PROMPTS | {
+    S.ASK_EXTRA,
+    S.CONFIRM_DETAILS,
+    S.ASK_ALT_MOBILE,
+    S.VERIFY_ALT_OTP,
+}
 PAN_CARD_MAX_PER_DAY = 10  # per customer: reading a photo keeps a worker busy for some seconds
 
 
@@ -355,7 +364,7 @@ class Bot:
                 self.go(state)
                 buttons = (self.t.BTN_MALE, self.t.BTN_FEMALE) if name == "gender" else ()
                 text = getattr(self.t, prompt)
-                if state in PAN_CARD_STATES and self.takes_pan_card:
+                if state in PAN_CARD_PROMPTS and self.takes_pan_card:
                     text = f"{text}\n\n{self.t.PAN_CARD_HINT.format(days=settings.PAN_CARD_KEEP_DAYS)}"
                 return self.say(text, *buttons)
         return None
@@ -446,8 +455,12 @@ class Bot:
         """A photo or file: only a PAN card, and only while its details are being asked."""
         if self.needs_language:
             return self.ask_language()
-        if self.conv.state not in PAN_CARD_STATES or not self.takes_pan_card:
+        if self.conv.state == S.AWAITING_PAYMENT:
+            return self.say(self.t.PAYMENT_SCREENSHOT)  # usually a screenshot of the payment
+        if not self.takes_pan_card:
             return self.say(self.t.UNSUPPORTED)
+        if self.conv.state not in PAN_CARD_STATES:
+            return self.say(self.t.PAN_CARD_NOT_NOW)
         if media_id is None:
             return self.say(self.t.LOST_MESSAGE)
         key = f"pan-card-tries:{self.customer.pk}"
@@ -474,6 +487,7 @@ class Bot:
         return self.use_pan_card(card)
 
     def use_pan_card(self, card: pan_card.PanCard):
+        clear_pending(self.customer)  # looked-up details (and a code for another number) are replaced
         c = self.customer
         if c.pan and c.pan != card.pan:  # someone else's details: keep nothing of them
             c.full_name, c.dob, c.gender = "", "", ""
@@ -583,6 +597,8 @@ class Bot:
         if self.alt_tries_left() <= 0:
             return self.type_details(f"{intro}\n\n{self.t.ALT_NO_MORE_TRIES}")
         self.go(S.ASK_ALT_MOBILE)
+        if self.takes_pan_card:
+            intro = f"{intro}\n\n{self.t.PAN_CARD_HINT.format(days=settings.PAN_CARD_KEEP_DAYS)}"
         self.say(intro, self.t.BTN_OTHER_NUMBER, self.t.BTN_TYPE_DETAILS, self.t.BTN_RESET)
 
     def prompt_alt_mobile(self):

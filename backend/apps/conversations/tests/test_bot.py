@@ -205,7 +205,7 @@ def test_stop_start_help():
 
 def test_non_text_messages_get_a_polite_reply():
     r = simulate_inbound(WA, msg_type="image")
-    assert "only read text" in texts(r)
+    assert "can't use a photo or file at this step" in texts(r)
 
 
 def test_lost_body_asks_customer_to_resend(monkeypatch):
