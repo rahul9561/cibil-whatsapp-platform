@@ -73,6 +73,15 @@ def test_photo_and_scanned_pdf_are_read(fmt, turn):
     assert pan_card.read(out.getvalue()) == CARD
 
 
+@pytest.mark.skipif(not shutil.which("tesseract"), reason="tesseract is installed in the Docker image only")
+def test_card_scanned_small_on_an_a4_page():
+    page = Image.new("RGB", (2480, 3508), "white")  # A4 at 300 dpi, card in the top corner
+    page.paste(draw_card().resize((850, 535)), (180, 220))
+    out = io.BytesIO()
+    page.save(out, "PDF", resolution=300)
+    assert pan_card.read(out.getvalue()) == CARD
+
+
 def test_files_that_are_not_a_card(monkeypatch):
     assert pan_card.read(b"hello") is None
     assert pan_card.read(b"%PDF-1.4 broken") is None

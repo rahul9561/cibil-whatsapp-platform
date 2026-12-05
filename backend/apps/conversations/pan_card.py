@@ -133,7 +133,7 @@ def _ocr(image: Image.Image, layout: int, timeout: float) -> str:
 def _read_image(image: Image.Image) -> PanCard | None:
     """Read the picture three ways and keep what most readings agree on."""
     deadline = time.monotonic() + TIME_BUDGET
-    gray = ImageOps.exif_transpose(image).convert("L")
+    gray = _crop_to_content(ImageOps.exif_transpose(image).convert("L"))
     scale = OCR_WIDTH / max(gray.size)
     gray = gray.resize([max(1, round(side * scale)) for side in gray.size], Image.Resampling.LANCZOS)
     gray = ImageOps.autocontrast(gray, cutoff=1)
@@ -152,6 +152,27 @@ def _read_image(image: Image.Image) -> PanCard | None:
                 dob=_most_common(c.dob for c in cards),
             )
     return None
+
+
+def _crop_to_content(gray: Image.Image) -> Image.Image:
+    """A card scanned onto a white A4 page, or photographed on white paper: keep only the card.
+
+    Two reasons: the card's text must not be shrunk away with the page, and Tesseract takes a card with
+    white space around it for a picture and reads nothing on it (a real scanned e-PAN, 2026-12-05). So the
+    crop leaves only a hair of space around the card (or, on a white card, its text): measured on that scan
+    and on drawn cards, 0.5-1% of the card's size reads, none cuts letters off and 2% loses the real card."""
+    ink = ImageOps.invert(gray).point(lambda v: 255 if v > 40 else 0)
+    grid = ink.resize((max(1, gray.width // 16), max(1, gray.height // 16)), Image.Resampling.BOX)
+    box = grid.point(lambda v: 255 if v > 30 else 0).getbbox()  # ignores specks of dust
+    if not box:
+        return gray
+    left, top, right, bottom = (side * 16 for side in box)
+    if left < 32 and top < 32 and right > gray.width - 32 and bottom > gray.height - 32:
+        return gray  # nothing around it to remove (e.g. a photo filled by the card and the table)
+    m = round(max(right - left, bottom - top) * 0.0075)
+    return gray.crop(
+        (max(0, left - m), max(0, top - m), min(gray.width, right + m), min(gray.height, bottom + m))
+    )
 
 
 def _most_common(values):
@@ -175,8 +196,9 @@ def _read_pdf(content: bytes) -> PanCard | None:
         card = parse(page.get_textpage().get_text_bounded())
         if card and card.full_name and card.dob:
             return card
-        # A scan: draw the page at a fixed size, whatever page size the file claims.
-        scale = 2400 / max(*page.get_size(), 1)
+        # A scan: draw the page at a fixed size, whatever page size the file claims. Large, because the card
+        # is often a small part of an A4 page.
+        scale = 4000 / max(*page.get_size(), 1)
         return _read_image(page.render(scale=scale).to_pil()) or card
     except pdfium.PdfiumError:
         return None
