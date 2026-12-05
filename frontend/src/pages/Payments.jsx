@@ -112,6 +112,11 @@ function PaymentList() {
             render: (p) => <span className="mono font-semibold text-slate-900">{p.report_ref}</span>,
           },
           {
+            key: "customer_phone",
+            title: "Customer",
+            render: (p) => <span className="whitespace-nowrap">{p.customer_phone}</span>,
+          },
+          {
             key: "razorpay_payment_id",
             title: "Payment id",
             render: (p) => (
@@ -240,6 +245,16 @@ function RefundList() {
           emptyArt="done"
           columns={[
             {
+              key: "report_ref",
+              title: "Report",
+              render: (r) => <span className="mono font-semibold text-slate-900">{r.report_ref}</span>,
+            },
+            {
+              key: "customer_phone",
+              title: "Customer",
+              render: (r) => <span className="whitespace-nowrap">{r.customer_phone}</span>,
+            },
+            {
               key: "razorpay_payment_id",
               title: "Payment",
               render: (r) => <span className="mono text-xs text-slate-500">{r.razorpay_payment_id}</span>,
@@ -367,6 +382,11 @@ function LinkList() {
             key: "reference_id",
             title: "Reference",
             render: (l) => <span className="mono font-semibold text-slate-900">{l.reference_id}</span>,
+          },
+          {
+            key: "customer_phone",
+            title: "Customer",
+            render: (l) => <span className="whitespace-nowrap">{l.customer_phone}</span>,
           },
           { key: "status", title: "Status", render: (l) => <Badge value={l.status} /> },
           { key: "amount_paise", title: "Amount", render: (l) => rupees(l.amount_paise) },

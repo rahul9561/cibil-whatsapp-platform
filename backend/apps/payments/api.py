@@ -7,6 +7,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 
 from apps.core.api import CapabilityMixin, agent_scope
+from apps.customers.pii import CustomerPhoneField, PiiAuditMixin
 
 from .models import Payment, PaymentLink, PaymentLinkStatus, PaymentStatus, Refund, RefundStatus
 from .services import RefundService
@@ -14,6 +15,8 @@ from .services import RefundService
 
 class PaymentLinkSerializer(serializers.ModelSerializer):
     report_ref = serializers.CharField(source="report_request.public_ref")
+    customer = serializers.UUIDField(source="report_request.customer_id", read_only=True)
+    customer_phone = CustomerPhoneField(source="report_request.customer")
 
     class Meta:
         model = PaymentLink
@@ -21,6 +24,8 @@ class PaymentLinkSerializer(serializers.ModelSerializer):
             "id",
             "report_request",
             "report_ref",
+            "customer",
+            "customer_phone",
             "attempt",
             "reference_id",
             "razorpay_link_id",
@@ -38,6 +43,8 @@ class PaymentLinkSerializer(serializers.ModelSerializer):
 
 class PaymentSerializer(serializers.ModelSerializer):
     report_ref = serializers.CharField(source="payment_link.report_request.public_ref")
+    customer = serializers.UUIDField(source="payment_link.report_request.customer_id", read_only=True)
+    customer_phone = CustomerPhoneField(source="payment_link.report_request.customer")
     refundable_paise = serializers.IntegerField(read_only=True)
 
     class Meta:
@@ -46,6 +53,8 @@ class PaymentSerializer(serializers.ModelSerializer):
             "id",
             "payment_link",
             "report_ref",
+            "customer",
+            "customer_phone",
             "razorpay_payment_id",
             "amount_paise",
             "amount_refunded_paise",
@@ -63,6 +72,11 @@ class RefundSerializer(serializers.ModelSerializer):
     requested_by = serializers.EmailField(source="requested_by.email", read_only=True, default="System")
     approved_by = serializers.EmailField(source="approved_by.email", read_only=True, default=None)
     razorpay_payment_id = serializers.CharField(source="payment.razorpay_payment_id", read_only=True)
+    report_ref = serializers.CharField(
+        source="payment.payment_link.report_request.public_ref", read_only=True
+    )
+    customer = serializers.UUIDField(source="payment.payment_link.report_request.customer_id", read_only=True)
+    customer_phone = CustomerPhoneField(source="payment.payment_link.report_request.customer")
 
     class Meta:
         model = Refund
@@ -70,6 +84,9 @@ class RefundSerializer(serializers.ModelSerializer):
             "id",
             "payment",
             "razorpay_payment_id",
+            "report_ref",
+            "customer",
+            "customer_phone",
             "razorpay_refund_id",
             "amount_paise",
             "reason",
@@ -121,26 +138,28 @@ class RefundFilter(DateRangeFilter):
         fields = ["payment"]
 
 
-class PaymentLinkViewSet(CapabilityMixin, viewsets.ReadOnlyModelViewSet):
+class PaymentLinkViewSet(PiiAuditMixin, CapabilityMixin, viewsets.ReadOnlyModelViewSet):
     serializer_class = PaymentLinkSerializer
+    pii_view = "payment_links"
     filterset_class = PaymentLinkFilter
     ordering = ["-created_at"]
     capabilities = {"*": "payment.view"}
 
     def get_queryset(self):
-        qs = PaymentLink.objects.select_related("report_request")
+        qs = PaymentLink.objects.select_related("report_request__customer")
         return agent_scope(qs, self.request.user, "report_request__followup__assigned_to")
 
 
-class PaymentViewSet(CapabilityMixin, viewsets.ReadOnlyModelViewSet):
+class PaymentViewSet(PiiAuditMixin, CapabilityMixin, viewsets.ReadOnlyModelViewSet):
     serializer_class = PaymentSerializer
+    pii_view = "payments"
     filterset_class = PaymentFilter
     ordering_fields = ["created_at", "amount_paise"]
     ordering = ["-created_at"]
     capabilities = {"list": "payment.view", "retrieve": "payment.view", "refunds": "refund.request"}
 
     def get_queryset(self):
-        qs = Payment.objects.select_related("payment_link__report_request")
+        qs = Payment.objects.select_related("payment_link__report_request__customer")
         return agent_scope(qs, self.request.user, "payment_link__report_request__followup__assigned_to")
 
     @extend_schema(request=RefundRequestSerializer, responses=RefundSerializer)
@@ -154,12 +173,15 @@ class PaymentViewSet(CapabilityMixin, viewsets.ReadOnlyModelViewSet):
 
 
 class RefundViewSet(
-    CapabilityMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
+    PiiAuditMixin, CapabilityMixin, mixins.ListModelMixin, mixins.RetrieveModelMixin, viewsets.GenericViewSet
 ):
     serializer_class = RefundSerializer
+    pii_view = "refunds"
     filterset_class = RefundFilter
     ordering = ["-created_at"]
-    queryset = Refund.objects.select_related("payment", "requested_by", "approved_by")
+    queryset = Refund.objects.select_related(
+        "payment__payment_link__report_request__customer", "requested_by", "approved_by"
+    )
     capabilities = {
         "list": "payment.view",
         "retrieve": "payment.view",

@@ -325,8 +325,8 @@ paths:
   /api/v1/customers:
     get:
       operationId: customers_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: created_after
@@ -373,8 +373,8 @@ paths:
   /api/v1/customers/{id}:
     get:
       operationId: customers_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -397,8 +397,8 @@ paths:
   /api/v1/customers/{id}/messages:
     post:
       operationId: customers_messages_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -433,8 +433,8 @@ paths:
   /api/v1/customers/{id}/reveal:
     post:
       operationId: customers_reveal_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -470,8 +470,8 @@ paths:
   /api/v1/customers/{id}/timeline:
     get:
       operationId: customers_timeline_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -510,8 +510,8 @@ paths:
   /api/v1/follow-ups:
     get:
       operationId: follow_ups_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: assignee
@@ -590,8 +590,8 @@ paths:
   /api/v1/follow-ups/{id}:
     get:
       operationId: follow_ups_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -613,8 +613,8 @@ paths:
           description: ''
     patch:
       operationId: follow_ups_partial_update
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -648,8 +648,8 @@ paths:
   /api/v1/follow-ups/{id}/notes:
     get:
       operationId: follow_ups_notes_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: assignee
@@ -734,8 +734,8 @@ paths:
           description: ''
     post:
       operationId: follow_ups_notes_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: assignee
@@ -833,8 +833,8 @@ paths:
   /api/v1/follow-ups/{id}/reminders:
     get:
       operationId: follow_ups_reminders_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: assignee
@@ -919,8 +919,8 @@ paths:
           description: ''
     post:
       operationId: follow_ups_reminders_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: assignee
@@ -1167,8 +1167,8 @@ paths:
   /api/v1/payment-links:
     get:
       operationId: payment_links_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: created_after
@@ -1233,8 +1233,8 @@ paths:
   /api/v1/payment-links/{id}:
     get:
       operationId: payment_links_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1257,8 +1257,8 @@ paths:
   /api/v1/payments:
     get:
       operationId: payments_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: created_after
@@ -1320,8 +1320,8 @@ paths:
   /api/v1/payments/{id}:
     get:
       operationId: payments_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1344,8 +1344,8 @@ paths:
   /api/v1/payments/{id}/refunds:
     post:
       operationId: payments_refunds_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1380,8 +1380,8 @@ paths:
   /api/v1/refunds:
     get:
       operationId: refunds_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: created_after
@@ -1446,8 +1446,8 @@ paths:
   /api/v1/refunds/{id}:
     get:
       operationId: refunds_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1470,8 +1470,8 @@ paths:
   /api/v1/refunds/{id}/approve:
     post:
       operationId: refunds_approve_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1505,8 +1505,8 @@ paths:
   /api/v1/refunds/{id}/reject:
     post:
       operationId: refunds_reject_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1560,8 +1560,8 @@ paths:
   /api/v1/report-requests:
     get:
       operationId: report_requests_list
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: query
         name: created_after
@@ -1623,6 +1623,7 @@ paths:
           items:
             type: string
             enum:
+            - awaiting_payment
             - cancelled
             - consented
             - draft
@@ -1636,6 +1637,7 @@ paths:
         description: |-
           * `draft` - Collecting details
           * `consented` - Consent given
+          * `awaiting_payment` - Awaiting payment (report not generated yet)
           * `otp_sent` - OTP sent
           * `otp_verified` - OTP verified
           * `fetching` - Fetching report
@@ -1650,7 +1652,7 @@ paths:
         name: unpaid
         schema:
           type: boolean
-        description: Generated but not paid
+        description: Awaiting payment
       tags:
       - report-requests
       security:
@@ -1665,8 +1667,8 @@ paths:
   /api/v1/report-requests/{id}:
     get:
       operationId: report_requests_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1689,8 +1691,8 @@ paths:
   /api/v1/report-requests/{id}/cancel:
     post:
       operationId: report_requests_cancel_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1725,8 +1727,8 @@ paths:
   /api/v1/report-requests/{id}/document:
     get:
       operationId: report_requests_document_retrieve
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -1742,11 +1744,47 @@ paths:
       responses:
         '200':
           description: Report PDF
+  /api/v1/report-requests/{id}/manual-payment:
+    post:
+      operationId: report_requests_manual_payment_create
+      description: 'Mark as paid: money received outside Razorpay. The report is then
+        generated and sent as usual.'
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this report request.
+        required: true
+      tags:
+      - report-requests
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ManualPaymentRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/ManualPaymentRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ManualPaymentRequest'
+        required: true
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentLinkBrief'
+          description: ''
   /api/v1/report-requests/{id}/payment-links/resend:
     post:
       operationId: report_requests_payment_links_resend_create
-      description: 'Per-action capability, e.g. `capabilities = {"list": "report.view",
-        "*": "report.manage"}`.'
+      description: For list/retrieve viewsets whose rows show customer PII. Set `pii_view`
+        and `pii_customer_key`.
       parameters:
       - in: path
         name: id
@@ -2048,6 +2086,8 @@ components:
         * `other` - Other
     Customer:
       type: object
+      description: Masked unless the view passes `unmasked=True` in the context (roles
+        allowed to see PII).
       properties:
         id:
           type: string
@@ -2055,16 +2095,31 @@ components:
           readOnly: true
         phone:
           type: string
+          readOnly: true
         name:
           type: string
+          readOnly: true
         pan:
           type: string
+          readOnly: true
         email:
           type: string
+          readOnly: true
+        dob:
+          type: string
+          nullable: true
+          readOnly: true
+        pincode:
+          type: string
+          nullable: true
           readOnly: true
         gender:
           oneOf:
           - $ref: '#/components/schemas/GenderEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        language:
+          oneOf:
+          - $ref: '#/components/schemas/LanguageEnum'
           - $ref: '#/components/schemas/BlankEnum'
         created_at:
           type: string
@@ -2078,14 +2133,20 @@ components:
           type: string
           nullable: true
           readOnly: true
+        pii_unmasked:
+          type: boolean
+          readOnly: true
       required:
       - created_at
+      - dob
       - email
       - id
       - name
       - open_request
       - pan
       - phone
+      - pii_unmasked
+      - pincode
     DecisionRequest:
       type: object
       properties:
@@ -2147,6 +2208,10 @@ components:
         report_ref:
           type: string
           readOnly: true
+        customer:
+          type: string
+          format: uuid
+          readOnly: true
         customer_phone:
           type: string
           readOnly: true
@@ -2202,6 +2267,7 @@ components:
       - assigned_to_email
       - closed_at
       - created_at
+      - customer
       - customer_phone
       - escalated_at
       - escalation_level
@@ -2244,6 +2310,20 @@ components:
       description: |-
         * `auto` - Automatic
         * `manual` - Manual
+    LanguageEnum:
+      enum:
+      - en
+      - hi
+      - pa
+      - te
+      - ta
+      type: string
+      description: |-
+        * `en` - English
+        * `hi` - हिंदी (Hindi)
+        * `pa` - ਪੰਜਾਬੀ (Punjabi)
+        * `te` - తెలుగు (Telugu)
+        * `ta` - தமிழ் (Tamil)
     LoginRequest:
       type: object
       properties:
@@ -2273,6 +2353,18 @@ components:
           maxLength: 4096
         template_key:
           $ref: '#/components/schemas/TemplateKeyEnum'
+    ManualPaymentRequest:
+      type: object
+      properties:
+        method:
+          $ref: '#/components/schemas/MethodEnum'
+        reference:
+          type: string
+          minLength: 3
+          maxLength: 64
+      required:
+      - method
+      - reference
     MessageLog:
       type: object
       properties:
@@ -2355,6 +2447,18 @@ components:
         * `delivered` - Delivered
         * `read` - Read
         * `failed` - Failed
+    MethodEnum:
+      enum:
+      - cash
+      - upi
+      - bank_transfer
+      - other
+      type: string
+      description: |-
+        * `cash` - Cash
+        * `upi` - UPI
+        * `bank_transfer` - Bank transfer
+        * `other` - Other
     Note:
       type: object
       properties:
@@ -2713,6 +2817,13 @@ components:
           format: uuid
         report_ref:
           type: string
+        customer:
+          type: string
+          format: uuid
+          readOnly: true
+        customer_phone:
+          type: string
+          readOnly: true
         razorpay_payment_id:
           type: string
           maxLength: 64
@@ -2735,6 +2846,9 @@ components:
         method:
           type: string
           maxLength: 32
+        reference:
+          type: string
+          maxLength: 64
         status:
           $ref: '#/components/schemas/PaymentStatusEnum'
         captured_at:
@@ -2748,6 +2862,8 @@ components:
       required:
       - amount_paise
       - created_at
+      - customer
+      - customer_phone
       - id
       - payment_link
       - razorpay_payment_id
@@ -2766,6 +2882,13 @@ components:
           format: uuid
         report_ref:
           type: string
+        customer:
+          type: string
+          format: uuid
+          readOnly: true
+        customer_phone:
+          type: string
+          readOnly: true
         attempt:
           type: integer
           maximum: 9223372036854775807
@@ -2820,6 +2943,8 @@ components:
       - amount_paise
       - attempt
       - created_at
+      - customer
+      - customer_phone
       - id
       - reference_id
       - report_ref
@@ -2922,6 +3047,16 @@ components:
         razorpay_payment_id:
           type: string
           readOnly: true
+        report_ref:
+          type: string
+          readOnly: true
+        customer:
+          type: string
+          format: uuid
+          readOnly: true
+        customer_phone:
+          type: string
+          readOnly: true
         razorpay_refund_id:
           type: string
           nullable: true
@@ -2939,6 +3074,7 @@ components:
           type: string
           format: email
           readOnly: true
+          default: System
         approved_by:
           type: string
           format: email
@@ -2962,10 +3098,13 @@ components:
       - amount_paise
       - approved_by
       - created_at
+      - customer
+      - customer_phone
       - id
       - payment
       - razorpay_payment_id
       - reason
+      - report_ref
       - requested_by
     RefundRequestRequest:
       type: object
@@ -3076,6 +3215,7 @@ components:
           format: uuid
         customer_phone:
           type: string
+          readOnly: true
         report_status:
           $ref: '#/components/schemas/ReportStatusEnum'
         delivery_status:
@@ -3083,6 +3223,8 @@ components:
         payment_status:
           type: string
           readOnly: true
+        report_type:
+          $ref: '#/components/schemas/ReportTypeEnum'
         price_paise:
           type: integer
           maximum: 9223372036854775807
@@ -3151,6 +3293,7 @@ components:
           format: uuid
         customer_phone:
           type: string
+          readOnly: true
         report_status:
           $ref: '#/components/schemas/ReportStatusEnum'
         delivery_status:
@@ -3158,6 +3301,8 @@ components:
         payment_status:
           type: string
           readOnly: true
+        report_type:
+          $ref: '#/components/schemas/ReportTypeEnum'
         price_paise:
           type: integer
           maximum: 9223372036854775807
@@ -3233,6 +3378,7 @@ components:
       enum:
       - draft
       - consented
+      - awaiting_payment
       - otp_sent
       - otp_verified
       - fetching
@@ -3245,6 +3391,7 @@ components:
       description: |-
         * `draft` - Collecting details
         * `consented` - Consent given
+        * `awaiting_payment` - Awaiting payment (report not generated yet)
         * `otp_sent` - OTP sent
         * `otp_verified` - OTP verified
         * `fetching` - Fetching report
@@ -3253,6 +3400,14 @@ components:
         * `no_hit` - No credit history
         * `expired` - Expired
         * `cancelled` - Cancelled
+    ReportTypeEnum:
+      enum:
+      - cibil
+      - crif
+      type: string
+      description: |-
+        * `cibil` - CIBIL (TransUnion CIBIL)
+        * `crif` - CRIF High Mark
     RevealRequest:
       type: object
       properties:

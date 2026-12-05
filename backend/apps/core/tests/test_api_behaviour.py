@@ -81,6 +81,32 @@ def test_report_and_followup_phone_is_full_only_for_admins_and_audited(role):
         assert views == []
 
 
+@pytest.mark.parametrize("role", [Role.SUPER_ADMIN, Role.ADMIN, Role.FINANCE])
+def test_payment_pages_show_the_customer_number_full_only_for_admins_and_audited(role):
+    from apps.payments.gateway.mock import simulate_payment
+    from apps.payments.services import PaymentService, RefundService
+
+    req = make_request(generated=True, wa_id="919876543210")
+    link = PaymentService().get_or_create_link(req.pk)
+    simulate_payment(link.razorpay_link_id)
+    payment = PaymentService().sync_link(link.razorpay_link_id).payments.get()
+    RefundService().request(payment.pk, by_user=None, amount_paise=100, reason="test")
+    client, _ = client_for(role)
+    full = role in (Role.SUPER_ADMIN, Role.ADMIN)
+    expected = "919876543210" if full else "+91 98******10"
+    rows = {url: results(client.get(f"/api/v1/{url}"))[0] for url in ("payments", "refunds", "payment-links")}
+    for row in rows.values():
+        assert row["customer_phone"] == expected and row["customer"] == str(req.customer_id)
+    assert rows["refunds"]["report_ref"] == req.public_ref
+    views = [
+        c["view"]
+        for c in AuditLog.objects.filter(action="customer.pii_viewed")
+        .order_by("id")
+        .values_list("changes", flat=True)
+    ]
+    assert views == (["payments_list", "refunds_list", "payment_links_list"] if full else [])
+
+
 def test_customer_reveal_is_audited():
     req = make_request(generated=False, wa_id="919876543210")
     finance, _ = client_for(Role.FINANCE)

@@ -233,6 +233,8 @@ describe("refunds", () => {
         {
           id: "a",
           razorpay_payment_id: "pay_1",
+          report_ref: "CR-TEST0001",
+          customer_phone: "+91 98******10",
           amount_paise: 100,
           reason: "mine",
           status: "requested",
@@ -251,6 +253,8 @@ describe("refunds", () => {
     renderApp("/payments?tab=refunds");
     expect(await screen.findByText("Needs another approver")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
+    expect(screen.getByText("+91 98******10")).toBeInTheDocument();
+    expect(screen.getByText("CR-TEST0001")).toBeInTheDocument();
   });
 });
 
