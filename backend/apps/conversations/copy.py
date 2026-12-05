@@ -35,7 +35,8 @@ PLEASE_CHOOSE = "Please choose one of the options below."
 
 # PAN card photo or PDF instead of typing.
 PAN_CARD_HINT = (
-    "Or just send a photo or PDF of your PAN card and we'll fill in the details. We don't save the photo."
+    "Or just send a photo or PDF of your PAN card and we'll fill in the details. We keep it encrypted for "
+    "{days} days so our team can check it, then delete it."
 )
 PAN_CARD_READ = "Thank you, we've read your PAN card."
 CONFIRM_PAN_CARD = (

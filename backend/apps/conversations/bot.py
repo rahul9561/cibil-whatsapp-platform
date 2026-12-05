@@ -24,6 +24,8 @@ from apps.audit.models import ActorType
 from apps.core.crypto import blind_index, decrypt_str, encrypt_str
 from apps.core.integrations import LockNotAcquired, PermanentError, TransientError, distributed_lock
 from apps.core.masking import mask_pan_digits, mask_phone
+from apps.customers.documents import keep_pan_card
+from apps.customers.documents import purge as purge_documents
 from apps.customers.models import WA_ID_PURPOSE, Customer, Gender
 from apps.messaging.gateway import get_whatsapp
 from apps.messaging.gateway.base import Button
@@ -259,6 +261,7 @@ class Bot:
         c.full_name, c.dob, c.gender = "", "", ""
         c.set_pan("")
         c.save(update_fields=["full_name", "dob", "gender", "pan", "pan_hash", "updated_at"])
+        purge_documents(c.documents.all(), "customer_reset")  # "the details you gave were cleared"
         self.conv.active_report_request = None
         self.conv.context = {}
         self.go(S.NEW)
@@ -353,7 +356,7 @@ class Bot:
                 buttons = (self.t.BTN_MALE, self.t.BTN_FEMALE) if name == "gender" else ()
                 text = getattr(self.t, prompt)
                 if state in PAN_CARD_STATES and self.takes_pan_card:
-                    text = f"{text}\n\n{self.t.PAN_CARD_HINT}"
+                    text = f"{text}\n\n{self.t.PAN_CARD_HINT.format(days=settings.PAN_CARD_KEEP_DAYS)}"
                 return self.say(text, *buttons)
         return None
 
@@ -452,12 +455,20 @@ class Bot:
         if cache.incr(key) > PAN_CARD_MAX_PER_DAY:
             return self.say(self.t.PAN_CARD_LIMIT)
         try:
-            card = pan_card.read(get_whatsapp().download_media(media_id, pan_card.MAX_BYTES))
-        except pan_card.PdfLocked:
-            return self.say(self.t.PAN_CARD_LOCKED)
+            content = get_whatsapp().download_media(media_id, pan_card.MAX_BYTES)
         except (TransientError, PermanentError) as exc:
             logger.warning("pan card not downloaded: %s", exc.code)
-            card = None
+            return self.say(self.t.PAN_CARD_UNREADABLE)
+        try:
+            card = pan_card.read(content)
+        except pan_card.PdfLocked:
+            card, locked = None, True
+        else:
+            locked = False
+        # Kept even when it couldn't be read: staff can still check it.
+        keep_pan_card(self.customer, self.request, content, details_read=card is not None)
+        if locked:
+            return self.say(self.t.PAN_CARD_LOCKED)
         if card is None:
             return self.say(self.t.PAN_CARD_UNREADABLE)
         return self.use_pan_card(card)

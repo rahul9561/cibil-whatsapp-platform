@@ -275,9 +275,25 @@ describe("customers", () => {
         pii_unmasked: true,
       },
       "GET customers/c1/timeline": [],
+      "GET customers/c1/documents": [
+        {
+          id: "d1",
+          kind: "pan_card",
+          content_type: "image/jpeg",
+          size_bytes: 204800,
+          details_read: true,
+          report_ref: "CR-TEST0001",
+          created_at: null,
+          purge_after: null,
+          purged_at: null,
+        },
+      ],
     });
     renderApp("/customers/c1");
     expect(await screen.findByRole("heading", { name: "Rahul Sharma" })).toBeInTheDocument();
+    const open = await screen.findByRole("link", { name: "Open" });
+    expect(open).toHaveAttribute("href", "/api/v1/customers/c1/documents/d1");
+    expect(screen.getByText("PAN card · Photo")).toBeInTheDocument();
     expect(screen.getByText("ABCDE1234F")).toBeInTheDocument();
     expect(screen.getByText("110001")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Reveal details…" })).not.toBeInTheDocument();
@@ -296,6 +312,7 @@ describe("customers", () => {
         created_at: null,
       },
       "GET customers/c1/timeline": [],
+      "GET customers/c1/documents": [],
       "POST customers/c1/reveal": { phone: "919876543210" },
     });
     renderApp("/customers/c1");

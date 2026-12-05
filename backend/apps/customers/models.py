@@ -116,3 +116,37 @@ class ConsentRecord(UUIDModel):
         if self.withdrawn_at is None:
             self.withdrawn_at = timezone.now()
             self.save(update_fields=["withdrawn_at", "updated_at"])
+
+
+class DocumentKind(models.TextChoices):
+    PAN_CARD = "pan_card", "PAN card"
+
+
+class CustomerDocument(UUIDModel):
+    """A file the customer sent on WhatsApp (encrypted in private storage, see customers.documents)."""
+
+    customer = models.ForeignKey(Customer, on_delete=models.PROTECT, related_name="documents")
+    report_request = models.ForeignKey(
+        "reports.ReportRequest", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    kind = models.CharField(max_length=20, choices=DocumentKind.choices)
+    storage_key = models.CharField(
+        max_length=255, unique=True, help_text="Opaque path inside private storage"
+    )
+    sha256 = models.CharField(max_length=64)
+    size_bytes = models.PositiveBigIntegerField()
+    content_type = models.CharField(max_length=100)
+    encryption_key_id = models.CharField(max_length=32)
+    details_read = models.BooleanField(default=False, help_text="Name/PAN/date of birth were read from it")
+    purge_after = models.DateTimeField(db_index=True)
+    purged_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.get_kind_display()} of {self.customer_id}"
+
+    @property
+    def is_purged(self) -> bool:
+        return self.purged_at is not None

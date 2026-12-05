@@ -5,9 +5,11 @@ every such response is written to the audit log. All other roles always get mask
 """
 
 import django_filters
+from django.http import HttpResponse
 from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import NotFound
 from rest_framework.response import Response
 
 from apps.audit import service as audit
@@ -18,8 +20,9 @@ from apps.messaging.models import MessageLog
 from apps.messaging.services import MessagingService
 from apps.payments.services import PaymentService
 from apps.reports.models import PAYABLE_STATUSES, ReportRequest
+from apps.reports.storage import ReportStorage
 
-from .models import Customer
+from .models import Customer, CustomerDocument
 from .pii import PiiAuditMixin
 
 REVEALABLE = {
@@ -150,6 +153,8 @@ class CustomerViewSet(
         "retrieve": "customer.view",
         "timeline": "customer.view",
         "reveal": "customer.reveal_pii",
+        "documents": "customer.reveal_pii",
+        "document": "customer.reveal_pii",
         "messages": "message.send",
     }
 
@@ -157,6 +162,49 @@ class CustomerViewSet(
         return agent_scope(
             Customer.objects.all(), self.request.user, "report_requests__followup__assigned_to"
         )
+
+    @extend_schema(responses=dict)
+    @action(detail=True, methods=["get"])
+    def documents(self, request, pk=None):
+        """Files the customer sent (their PAN card). Listing shows no content and is not audited."""
+        customer = self.get_object()
+        return Response(
+            [
+                {
+                    "id": str(d.pk),
+                    "kind": d.kind,
+                    "content_type": d.content_type,
+                    "size_bytes": d.size_bytes,
+                    "details_read": d.details_read,
+                    "report_ref": d.report_request.public_ref if d.report_request else None,
+                    "created_at": d.created_at,
+                    "purge_after": d.purge_after,
+                    "purged_at": d.purged_at,
+                }
+                for d in customer.documents.select_related("report_request")
+            ]
+        )
+
+    @extend_schema(responses={(200, "application/octet-stream"): dict})
+    @action(detail=True, methods=["get"], url_path=r"documents/(?P<doc_id>[0-9a-f-]{36})")
+    def document(self, request, pk=None, doc_id=None):
+        """Open one file (shown in the browser, not downloaded). Every opening is audited."""
+        customer = self.get_object()
+        doc = CustomerDocument.objects.filter(pk=doc_id, customer=customer).first()
+        if doc is None:
+            raise NotFound()
+        if doc.is_purged:
+            raise Conflict("This document has been deleted (retention period over or chat reset).")
+        content = ReportStorage().read(doc.storage_key, expected_sha256=doc.sha256)
+        audit.record(
+            "customer.document_viewed", request=request, obj=customer, changes={"document": str(doc.pk)}
+        )
+        response = HttpResponse(content, content_type=doc.content_type)
+        extension = doc.content_type.rsplit("/", 1)[-1].replace("jpeg", "jpg")
+        response["Content-Disposition"] = f'inline; filename="pan-card.{extension}"'
+        response["Cache-Control"] = "no-store, private"
+        response["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @extend_schema(request=RevealSerializer, responses=dict)
     @action(detail=True, methods=["post"])

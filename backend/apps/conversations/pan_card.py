@@ -1,8 +1,8 @@
 """Reads name, PAN and date of birth from a photo or PDF of a PAN card.
 
 Everything happens on our own server (Tesseract for photos, pdfium for PDFs): the card is never sent to
-another company, never written to disk and never logged. Reading can be wrong, so the customer always
-confirms the result before it is used.
+another company and never logged. The bot keeps the file encrypted for staff (customers.documents).
+Reading can be wrong, so the customer always confirms the result before it is used.
 """
 
 import io

@@ -6,19 +6,26 @@ from datetime import date
 
 import pytest
 from django.core.cache import cache
+from django.utils import timezone
 from PIL import Image, ImageDraw, ImageFont
 
+from apps.accounts.models import Role
+from apps.audit.models import AuditLog
 from apps.conversations import pan_card
 from apps.conversations.models import Conversation
 from apps.conversations.models import ConversationState as S
 from apps.conversations.pan_card import PanCard, PdfLocked, parse
-from apps.customers.models import Customer
+from apps.core.testing.api import client_for
+from apps.customers.documents import purge_expired_documents
+from apps.customers.models import Customer, CustomerDocument
 from apps.messaging.dev import simulate_inbound
 from apps.messaging.gateway.mock import INBOUND_MEDIA_KEY
 from apps.messaging.models import MessageLog
 from apps.reports.providers.mock import MockDirectCreditReportProvider
+from apps.reports.storage import ReportStorage
 
 WA = "919800055551"
+PHOTO = b"\x89PNG\r\n\x1a\n" + b"made-up picture"
 CARD = PanCard("ABCPS1234F", "RAHUL KUMAR SHARMA", date(1990, 1, 15))
 NEW_CARD = """INCOME TAX DEPARTMENT   GOVT. OF INDIA
 Permanent Account Number Card
@@ -118,7 +125,7 @@ def chat(db, settings, monkeypatch):
     monkeypatch.setattr(
         MockDirectCreditReportProvider, "required_fields", frozenset({"full_name", "pan", "dob", "gender"})
     )
-    cache.set(INBOUND_MEDIA_KEY + "m1", b"photo")
+    cache.set(INBOUND_MEDIA_KEY + "m1", PHOTO)
     monkeypatch.setattr(pan_card, "read", lambda content: CARD)
 
 
@@ -144,7 +151,8 @@ def state():
 
 @pytest.mark.parametrize("kind", ["image", "document"])
 def test_card_fills_everything_but_gender(chat, kind):
-    assert "photo or PDF of your PAN card" in texts(say("hi"))
+    asked = texts(say("hi"))
+    assert "photo or PDF of your PAN card" in asked and "encrypted for 30 days" in asked
     r = send_card(kind=kind)
     assert "read your PAN card" in texts(r) and "gender" in texts(r) and state() == S.ASK_EXTRA
     shown = texts(say(button="male"))
@@ -208,3 +216,64 @@ def test_photos_are_ignored_elsewhere_or_when_switched_off(chat, settings):
     say("RESET")
     assert "photo or PDF" not in texts(say("hi"))
     assert "only read text" in texts(send_card()) and not customer().pan
+
+
+# --- the card kept for staff -----------------------------------------------------------------------------
+
+
+def test_card_is_kept_encrypted_and_only_admins_open_it_audited(chat, settings):
+    say("hi")
+    send_card()
+    doc = CustomerDocument.objects.get()
+    assert doc.details_read and doc.content_type == "image/png"
+    assert ReportStorage().read(doc.storage_key, expected_sha256=doc.sha256) == PHOTO
+    raw = (settings.PRIVATE_STORAGE_ROOT / doc.storage_key[:2] / doc.storage_key).read_bytes()
+    assert PHOTO not in raw  # encrypted on disk
+    url = f"/api/v1/customers/{doc.customer_id}/documents"
+
+    admin, _ = client_for(Role.ADMIN)
+    listed = admin.get(url).json()
+    assert [d["id"] for d in listed] == [str(doc.pk)] and not AuditLog.objects.filter(
+        action="customer.document_viewed"
+    )
+    opened = admin.get(f"{url}/{doc.pk}")
+    assert opened.status_code == 200 and opened.content == PHOTO
+    assert opened["Content-Type"] == "image/png" and opened["Content-Disposition"].startswith("inline")
+    assert opened["X-Content-Type-Options"] == "nosniff" and "no-store" in opened["Cache-Control"]
+    assert AuditLog.objects.filter(action="customer.document_viewed").count() == 1
+
+    for role in (Role.FINANCE, Role.AGENT, Role.AUDITOR):
+        other, _ = client_for(role)
+        assert other.get(url).status_code in (403, 404)
+        assert other.get(f"{url}/{doc.pk}").status_code in (403, 404)
+
+
+def test_unreadable_card_is_kept_but_other_files_are_not(chat, monkeypatch):
+    monkeypatch.setattr(pan_card, "read", lambda content: None)
+    say("hi")
+    send_card()
+    assert not CustomerDocument.objects.get().details_read
+    cache.set(INBOUND_MEDIA_KEY + "m2", b"<html><script>alert(1)</script>")
+    send_card("m2")
+    assert CustomerDocument.objects.count() == 1
+
+
+def test_reset_and_retention_delete_the_file(chat, settings):
+    say("hi")
+    send_card()
+    first = CustomerDocument.objects.get()
+    say("RESET")
+    first.refresh_from_db()
+    assert first.is_purged
+    assert not (settings.PRIVATE_STORAGE_ROOT / first.storage_key[:2] / first.storage_key).exists()
+    admin, _ = client_for(Role.SUPER_ADMIN)
+    assert admin.get(f"/api/v1/customers/{first.customer_id}/documents/{first.pk}").status_code == 409
+
+    say("hi")
+    send_card()
+    second = CustomerDocument.objects.get(purged_at__isnull=True)
+    assert purge_expired_documents() == 0
+    CustomerDocument.objects.filter(pk=second.pk).update(purge_after=timezone.now())
+    assert purge_expired_documents() == 1
+    second.refresh_from_db()
+    assert second.is_purged

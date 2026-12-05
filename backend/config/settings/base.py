@@ -127,6 +127,8 @@ PREFILL_BY_MOBILE = env.bool("PREFILL_BY_MOBILE", default=True)
 PREFILL_MAX_PER_DAY = env.int("PREFILL_MAX_PER_DAY", default=3)  # paid lookups per WhatsApp number per day
 # Accept a photo or PDF of the PAN card instead of typing (read on this server with Tesseract).
 PAN_CARD_UPLOAD = env.bool("PAN_CARD_UPLOAD", default=True)
+# Days the PAN card the customer sent is kept (encrypted) so staff can open it; then it is deleted.
+PAN_CARD_KEEP_DAYS = env.int("PAN_CARD_KEEP_DAYS", default=30)
 # How a customer proves an alternate mobile number is theirs: "otp" (code sent to it on WhatsApp; needs the
 # approved otp_verification_v1 template) or "pan" (they type the PAN the bureau links to it).
 ALT_MOBILE_VERIFY = env("ALT_MOBILE_VERIFY", default="otp")
@@ -280,6 +282,10 @@ CELERY_BEAT_SCHEDULE: dict = {
     "purge-expired-documents": {
         "task": "reports.purge_expired_documents",
         "schedule": crontab(hour=2, minute=30),
+    },
+    "purge-customer-documents": {
+        "task": "customers.purge_expired_documents",
+        "schedule": crontab(hour=2, minute=40),
     },
 }
 

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
   BellOff,
+  ExternalLink,
   Eye,
   FileText,
   History,
@@ -39,9 +40,68 @@ import {
   Select,
   Spinner,
   Textarea,
+  buttonClass,
 } from "../components/ui";
 import { useAction } from "../components/useAction";
 import { useList } from "../components/useList";
+
+function kb(bytes) {
+  return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.round(bytes / 1024)} KB`;
+}
+
+// The PAN card the customer sent on WhatsApp. Opening one is written to the audit log.
+function Documents({ customerId }) {
+  const docs = useQuery({
+    queryKey: ["customers", customerId, "documents"],
+    queryFn: () => get(`customers/${customerId}/documents`),
+  });
+  return (
+    <Card title="Documents" icon={FileText} description="Sent by the customer · opening one is logged">
+      {docs.isLoading ? (
+        <Spinner />
+      ) : docs.error ? (
+        <ErrorBox error={docs.error} />
+      ) : docs.data.length === 0 ? (
+        <p className="text-sm text-slate-500">No documents sent.</p>
+      ) : (
+        <ul className="space-y-2">
+          {docs.data.map((d) => (
+            <li
+              key={d.id}
+              className="flex items-center justify-between gap-3 rounded-xl bg-slate-50 p-3 text-sm"
+            >
+              <div className="min-w-0">
+                <p className="font-semibold text-slate-900">
+                  {label(d.kind)} · {d.content_type === "application/pdf" ? "PDF" : "Photo"}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {dateTime(d.created_at)} · {kb(d.size_bytes)}
+                  {d.report_ref ? ` · ${d.report_ref}` : ""}
+                </p>
+                <p className="text-xs text-slate-500">
+                  {d.details_read ? "Details read automatically" : "Couldn't be read automatically"}
+                  {" · "}
+                  {d.purged_at ? `Deleted ${dateTime(d.purged_at)}` : `Deleted on ${dateTime(d.purge_after)}`}
+                </p>
+              </div>
+              {!d.purged_at && (
+                <a
+                  href={`/api/v1/customers/${customerId}/documents/${d.id}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={buttonClass({ variant: "secondary", size: "sm" })}
+                >
+                  <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                  Open
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
+  );
+}
 
 function Language({ code }) {
   if (!code) return <span className="text-slate-400">—</span>;
@@ -355,6 +415,7 @@ export function CustomerDetail() {
               </div>
             )}
           </Card>
+          {can("customer.reveal_pii") && <Documents customerId={id} />}
           {can("message.send") && (
             <Card title="Send WhatsApp message" icon={MessageCircle}>
               {sent && <Notice onClose={() => setSent(false)}>Message queued for sending.</Notice>}

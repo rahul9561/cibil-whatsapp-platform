@@ -394,6 +394,62 @@ paths:
               schema:
                 $ref: '#/components/schemas/Customer'
           description: ''
+  /api/v1/customers/{id}/documents:
+    get:
+      operationId: customers_documents_retrieve
+      description: Files the customer sent (their PAN card). Listing shows no content
+        and is not audited.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this customer.
+        required: true
+      tags:
+      - customers
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
+  /api/v1/customers/{id}/documents/{doc_id}:
+    get:
+      operationId: customers_documents_retrieve_2
+      description: Open one file (shown in the browser, not downloaded). Every opening
+        is audited.
+      parameters:
+      - in: path
+        name: doc_id
+        schema:
+          type: string
+          pattern: ^[0-9a-f-]{36}$
+        required: true
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this customer.
+        required: true
+      tags:
+      - customers
+      security:
+      - cookieAuth: []
+      responses:
+        '200':
+          content:
+            application/octet-stream:
+              schema:
+                type: object
+                additionalProperties: {}
+          description: ''
   /api/v1/customers/{id}/messages:
     post:
       operationId: customers_messages_create

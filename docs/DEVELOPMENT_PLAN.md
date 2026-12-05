@@ -188,5 +188,12 @@ inspected before any change, and nothing is overwritten without confirmation.
 
 **PAN card photo/PDF (2026-12-04):** while name, PAN or date of birth is asked, the customer may send the card
 instead (`PAN_CARD_UPLOAD`, default on; `apps/conversations/pan_card.py`). It is read on our server with
-Tesseract/pdfium and never stored or sent elsewhere. The confirmation then shows PAN and date of birth in full,
+Tesseract/pdfium and never sent elsewhere. The confirmation then shows PAN and date of birth in full,
 because OCR can misread a character. Password-protected e-PAN PDFs are refused with a request for a photo.
+
+**PAN card kept for staff (2026-12-05):** the file the customer sends is now kept, AES-256-GCM encrypted in
+private storage like report PDFs (`apps/customers/documents.py`, model `CustomerDocument`), also when it couldn't
+be read. Super Admin/Admin open it from the customer page (Documents card); every opening is audited
+(`customer.document_viewed`), listing is not. Only JPEG/PNG/WebP/PDF (checked by content) are kept and served
+`inline` with `nosniff`. Deleted after `PAN_CARD_KEEP_DAYS` (default 30, beat task at 02:40) and at once on RESET.
+The bot's hint now tells the customer this (all five languages). Needs legal review with the consent text.
