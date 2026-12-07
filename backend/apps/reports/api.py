@@ -18,6 +18,14 @@ from .models import PAYABLE_STATUSES, DeliveryStatus, ReportRequest, ReportStatu
 from .services import ReportService
 from .storage import ReportStorage
 
+RESEND_ERRORS = {
+    "not_payable_already_paid": "This report is already paid for.",
+    "not_payable_draft": "No payment link yet: the customer hasn't finished their details on WhatsApp.",
+    "not_payable_consented": "No payment link yet: the customer hasn't finished their details on WhatsApp.",
+    "not_payable_expired": "This request has expired. Ask the customer to message us again to start anew.",
+    "not_payable_cancelled": "This request was cancelled. Ask the customer to message us again.",
+    "not_payable_no_hit": "No credit history was found for this customer, so there is nothing to pay for.",
+}
 MANUAL_PAYMENT_ERRORS = {
     "not_payable_already_paid": "This report is already paid for.",
     "not_payable_reference_already_used": "This reference number was already used for another payment.",
@@ -221,7 +229,12 @@ class ReportRequestViewSet(
     def resend_payment_link(self, request, pk=None):
         req = self.get_object()
         service = PaymentService()
-        link = service.get_or_create_link(req.pk, created_by=request.user)
+        try:
+            link = service.get_or_create_link(req.pk, created_by=request.user)
+        except NotPayable as exc:
+            raise Conflict(
+                RESEND_ERRORS.get(exc.code, "A payment link can't be sent for this request right now.")
+            ) from exc
         service.send_link(link, sent_by=request.user)
         audit.record(
             "payment_link.resent", request=request, obj=link, changes={"sent_count": link.sent_count}

@@ -327,7 +327,7 @@ export function FollowUpDetail() {
                   Mark in progress
                 </Button>
               )}
-              {can("payment.resend_link") && (
+              {can("payment.resend_link") && ["awaiting_payment", "generated"].includes(f.report_status) && (
                 <Button
                   variant="success"
                   icon={Send}

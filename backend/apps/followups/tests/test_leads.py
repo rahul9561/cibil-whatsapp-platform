@@ -97,3 +97,11 @@ def test_list_shows_the_stage_and_filters_by_it():
     assert [r["report_ref"] for r in only_leads] == [lead.public_ref]
     detail = client.get(f"/api/v1/follow-ups/{rows[unpaid.public_ref]['id']}").json()
     assert detail["stage"] == "payment"
+
+
+def test_resending_a_link_for_a_lead_says_why_not():
+    lead = make_request(generated=False)
+    client, _ = client_for(Role.ADMIN)
+    r = client.post(f"/api/v1/report-requests/{lead.pk}/payment-links/resend")
+    assert r.status_code == 409 and "hasn't finished their details" in r.json()["detail"]
+    assert not lead.payment_links.exists()
