@@ -24,9 +24,9 @@ from apps.audit.models import ActorType
 from apps.core.crypto import blind_index, decrypt_str, encrypt_str
 from apps.core.integrations import LockNotAcquired, PermanentError, TransientError, distributed_lock
 from apps.core.masking import mask_pan_digits, mask_phone
-from apps.customers.documents import keep_pan_card
+from apps.customers.documents import keep_document, keep_pan_card
 from apps.customers.documents import purge as purge_documents
-from apps.customers.models import WA_ID_PURPOSE, Customer, Gender
+from apps.customers.models import WA_ID_PURPOSE, Customer, DocumentKind, Gender
 from apps.messaging.gateway import get_whatsapp
 from apps.messaging.gateway.base import Button
 from apps.messaging.inbound import MEDIA_TYPES, take_body
@@ -128,6 +128,7 @@ PAN_CARD_STATES = PAN_CARD_PROMPTS | {
     S.VERIFY_ALT_OTP,
 }
 PAN_CARD_MAX_PER_DAY = 10  # per customer: reading a photo keeps a worker busy for some seconds
+FILES_KEPT_PER_DAY = 20  # other photos/files kept per customer per day
 
 
 def clear_pending(customer) -> None:
@@ -451,15 +452,20 @@ class Bot:
     def takes_pan_card(self) -> bool:
         return settings.PAN_CARD_UPLOAD and "pan" in self.needed
 
-    def handle_media(self, media_id: str | None):
-        """A photo or file: only a PAN card, and only while its details are being asked."""
+    def handle_media(self, media_id: str | None, message=None):
+        """A photo or file: read as a PAN card while its details are being asked. Anything else is only
+        kept for staff (KEEP_CUSTOMER_FILES), shown in the chat timeline."""
         if self.needs_language:
+            self.keep_file(media_id, message)
             return self.ask_language()
         if self.conv.state == S.AWAITING_PAYMENT:
+            self.keep_file(media_id, message)
             return self.say(self.t.PAYMENT_SCREENSHOT)  # usually a screenshot of the payment
         if not self.takes_pan_card:
+            self.keep_file(media_id, message)
             return self.say(self.t.UNSUPPORTED)
         if self.conv.state not in PAN_CARD_STATES:
+            self.keep_file(media_id, message)
             return self.say(self.t.PAN_CARD_NOT_NOW)
         if media_id is None:
             return self.say(self.t.LOST_MESSAGE)
@@ -479,12 +485,27 @@ class Bot:
         else:
             locked = False
         # Kept even when it couldn't be read: staff can still check it.
-        keep_pan_card(self.customer, self.request, content, details_read=card is not None)
+        keep_pan_card(self.customer, self.request, content, details_read=card is not None, message=message)
         if locked:
             return self.say(self.t.PAN_CARD_LOCKED)
         if card is None:
             return self.say(self.t.PAN_CARD_UNREADABLE)
         return self.use_pan_card(card)
+
+    def keep_file(self, media_id: str | None, message) -> None:
+        """Keep a photo/file that isn't read as a PAN card, so staff can see it. Never fails the chat."""
+        if not settings.KEEP_CUSTOMER_FILES or not media_id:
+            return
+        key = f"files-kept:{self.customer.pk}"
+        cache.add(key, 0, timeout=24 * 60 * 60)
+        if cache.incr(key) > FILES_KEPT_PER_DAY:
+            return
+        try:
+            content = get_whatsapp().download_media(media_id, pan_card.MAX_BYTES)
+        except (TransientError, PermanentError) as exc:
+            logger.warning("customer file not downloaded: %s", exc.code)
+            return
+        keep_document(self.customer, self.request, content, kind=DocumentKind.OTHER, message=message)
 
     def use_pan_card(self, card: pan_card.PanCard):
         clear_pending(self.customer)  # looked-up details (and a code for another number) are replaced
@@ -1026,7 +1047,7 @@ def process_inbound_event(event) -> str:
         )
         try:
             with transaction.atomic():
-                MessageLog.objects.create(
+                inbound = MessageLog.objects.create(
                     customer=customer,
                     direction=Direction.INBOUND,
                     wa_message_id=wa_message_id,
@@ -1048,7 +1069,7 @@ def process_inbound_event(event) -> str:
         conv.last_inbound_at = timezone.now()
         bot = Bot(customer, conv)
         if msg_type in MEDIA_TYPES:
-            bot.handle_media(text)
+            bot.handle_media(text, message=inbound)
         elif msg_type not in {"text", "interactive", "button"}:
             bot.say(bot.t.UNSUPPORTED)
         elif text is None and reply_id is None:

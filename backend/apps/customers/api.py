@@ -22,7 +22,7 @@ from apps.payments.services import PaymentService
 from apps.reports.models import PAYABLE_STATUSES, ReportRequest
 from apps.reports.storage import ReportStorage
 
-from .models import Customer, CustomerDocument
+from .models import Customer, CustomerDocument, DocumentKind
 from .pii import PiiAuditMixin
 
 REVEALABLE = {
@@ -201,7 +201,8 @@ class CustomerViewSet(
         )
         response = HttpResponse(content, content_type=doc.content_type)
         extension = doc.content_type.rsplit("/", 1)[-1].replace("jpeg", "jpg")
-        response["Content-Disposition"] = f'inline; filename="pan-card.{extension}"'
+        name = "pan-card" if doc.kind == DocumentKind.PAN_CARD else "customer-file"
+        response["Content-Disposition"] = f'inline; filename="{name}.{extension}"'
         response["Cache-Control"] = "no-store, private"
         response["X-Content-Type-Options"] = "nosniff"
         return response
@@ -226,18 +227,28 @@ class CustomerViewSet(
     def timeline(self, request, pk=None):
         customer = self.get_object()
         events = []
-        for m in MessageLog.objects.filter(customer=customer).order_by("-created_at")[:100]:
-            events.append(
-                {
-                    "at": m.created_at,
-                    "kind": "message",
-                    "direction": m.direction,
-                    "type": m.type,
-                    "status": m.status,
-                    "text": m.body_redacted,
-                    "template": m.template_name,
+        # The photo/file a message carried; only for roles that may open customer documents.
+        files = request.user.has_capability("customer.reveal_pii")
+        messages = MessageLog.objects.filter(customer=customer).select_related("attachment")
+        for m in messages.order_by("-created_at")[:100]:
+            event = {
+                "at": m.created_at,
+                "kind": "message",
+                "direction": m.direction,
+                "type": m.type,
+                "status": m.status,
+                "text": m.body_redacted,
+                "template": m.template_name,
+            }
+            doc = getattr(m, "attachment", None)
+            if files and doc is not None:
+                event["attachment"] = {
+                    "id": str(doc.pk),
+                    "kind": doc.kind,
+                    "content_type": doc.content_type,
+                    "deleted": doc.is_purged,
                 }
-            )
+            events.append(event)
         for r in customer.report_requests.all():
             events.append(
                 {

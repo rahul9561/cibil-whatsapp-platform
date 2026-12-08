@@ -128,6 +128,8 @@ PREFILL_MAX_PER_DAY = env.int("PREFILL_MAX_PER_DAY", default=3)  # paid lookups 
 # Accept a photo or PDF of the PAN card instead of typing (read on this server with Tesseract).
 PAN_CARD_UPLOAD = env.bool("PAN_CARD_UPLOAD", default=True)
 # Days the PAN card the customer sent is kept (encrypted) so staff can open it; then it is deleted.
+# Keep every other photo/file the customer sends too (payment screenshots...), for staff, same retention.
+KEEP_CUSTOMER_FILES = env.bool("KEEP_CUSTOMER_FILES", default=True)
 PAN_CARD_KEEP_DAYS = env.int("PAN_CARD_KEEP_DAYS", default=30)
 # How a customer proves an alternate mobile number is theirs: "otp" (code sent to it on WhatsApp; needs the
 # approved otp_verification_v1 template) or "pan" (they type the PAN the bureau links to it).

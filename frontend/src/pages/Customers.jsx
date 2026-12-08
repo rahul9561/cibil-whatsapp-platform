@@ -249,7 +249,45 @@ const FIELDS = [
   ["pincode", "Pincode"],
 ];
 
-function TimelineItem({ ev }) {
+// A photo/file the customer sent, inside their message. Loaded only when opened: every opening is audited.
+function Attachment({ customerId, file }) {
+  const [open, setOpen] = useState(false);
+  const url = `/api/v1/customers/${customerId}/documents/${file.id}`;
+  const what =
+    file.kind === "pan_card" ? "PAN card" : file.content_type === "application/pdf" ? "PDF" : "photo";
+  if (file.deleted)
+    return <p className="mt-1 text-xs italic text-slate-500">{label(what)} deleted (retention over)</p>;
+  if (file.content_type === "application/pdf")
+    return (
+      <a
+        href={url}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="link mt-1 inline-flex items-center gap-1 text-xs"
+      >
+        <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" /> Open {what}
+      </a>
+    );
+  return open ? (
+    <a href={url} target="_blank" rel="noopener noreferrer" className="mt-1.5 block">
+      <img
+        src={url}
+        alt={`${what} sent by the customer`}
+        className="max-h-72 rounded-lg ring-1 ring-slate-200"
+      />
+    </a>
+  ) : (
+    <button
+      type="button"
+      className="link mt-1 inline-flex items-center gap-1 text-xs"
+      onClick={() => setOpen(true)}
+    >
+      <Eye className="h-3.5 w-3.5" aria-hidden="true" /> View {what}
+    </button>
+  );
+}
+
+function TimelineItem({ ev, customerId }) {
   if (ev.kind === "message") {
     const inbound = ev.direction === "in";
     return (
@@ -272,6 +310,7 @@ function TimelineItem({ ev }) {
             )}
           </p>
           <p className="whitespace-pre-wrap break-words">{ev.text}</p>
+          {ev.attachment && <Attachment customerId={customerId} file={ev.attachment} />}
           <p className="mt-1 text-right text-[10px] text-slate-500">{dateTime(ev.at)}</p>
         </div>
       </div>
@@ -471,7 +510,7 @@ export function CustomerDetail() {
             <ol className="space-y-3 rounded-xl bg-slate-50 p-3 sm:p-4">
               {timeline.data.map((ev, i) => (
                 <li key={i}>
-                  <TimelineItem ev={ev} />
+                  <TimelineItem ev={ev} customerId={id} />
                 </li>
               ))}
             </ol>

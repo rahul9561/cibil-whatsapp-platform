@@ -1,4 +1,5 @@
-"""Documents a customer sent us on WhatsApp (their PAN card), kept so staff can check the details.
+"""Photos and files a customer sent us on WhatsApp (their PAN card, a payment screenshot...), kept so staff
+can check them, also inside the chat timeline.
 
 Stored like report PDFs: AES-256-GCM in private storage, never at a public path. Only roles allowed to see
 personal details may open one, and every opening is audited. Files are deleted after PAN_CARD_KEEP_DAYS,
@@ -40,7 +41,20 @@ def content_type_of(content: bytes) -> str | None:
     return None
 
 
-def keep_pan_card(customer, report_request, content: bytes, *, details_read: bool) -> CustomerDocument | None:
+def keep_pan_card(customer, report_request, content: bytes, *, details_read: bool, message=None):
+    return keep_document(
+        customer,
+        report_request,
+        content,
+        kind=DocumentKind.PAN_CARD,
+        details_read=details_read,
+        message=message,
+    )
+
+
+def keep_document(
+    customer, report_request, content: bytes, *, kind: str, details_read: bool = False, message=None
+) -> CustomerDocument | None:
     """Store the file the customer sent. Never stops the conversation: a failure is only logged."""
     content_type = content_type_of(content)
     if content_type is None:
@@ -48,12 +62,13 @@ def keep_pan_card(customer, report_request, content: bytes, *, details_read: boo
     try:
         stored = ReportStorage().save(content)
     except (StorageError, OSError) as exc:
-        logger.error("pan card not kept: %s", type(exc).__name__)
+        logger.error("customer file not kept: %s", type(exc).__name__)
         return None
     doc = CustomerDocument.objects.create(
         customer=customer,
         report_request=report_request,
-        kind=DocumentKind.PAN_CARD,
+        kind=kind,
+        message=message,
         storage_key=stored.storage_key,
         sha256=stored.sha256,
         size_bytes=stored.size_bytes,

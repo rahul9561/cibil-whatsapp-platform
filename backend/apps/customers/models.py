@@ -120,6 +120,7 @@ class ConsentRecord(UUIDModel):
 
 class DocumentKind(models.TextChoices):
     PAN_CARD = "pan_card", "PAN card"
+    OTHER = "other", "Photo or file"  # anything else they sent (e.g. a payment screenshot)
 
 
 class CustomerDocument(UUIDModel):
@@ -130,6 +131,10 @@ class CustomerDocument(UUIDModel):
         "reports.ReportRequest", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
     kind = models.CharField(max_length=20, choices=DocumentKind.choices)
+    # The WhatsApp message it came in: the chat timeline shows it there.
+    message = models.OneToOneField(
+        "messaging.MessageLog", null=True, blank=True, on_delete=models.SET_NULL, related_name="attachment"
+    )
     storage_key = models.CharField(
         max_length=255, unique=True, help_text="Opaque path inside private storage"
     )

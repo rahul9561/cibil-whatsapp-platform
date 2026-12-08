@@ -323,3 +323,48 @@ def test_payment_screenshot_gets_its_own_answer(chat, settings):
     say(button="agree")
     assert state() == S.AWAITING_PAYMENT
     assert "can't check payment screenshots" in texts(send_card())
+
+
+# --- every photo/file is kept and shown inside the chat timeline ---------------------------------------
+
+
+def timeline(role):
+    client, _ = client_for(role)
+    return client.get(f"/api/v1/customers/{customer().pk}/timeline").json()
+
+
+def test_card_and_other_photos_show_in_the_chat_for_admins(chat, settings):
+    settings.PAYMENT_BEFORE_REPORT = True
+    say("hi")
+    send_card()  # read as the PAN card
+    say(button="male")
+    say(button="confirm")
+    say(button="agree")
+    assert Conversation.objects.get().state == S.AWAITING_PAYMENT
+    send_card()  # a payment screenshot: not read, but kept
+    docs = {d.kind: d for d in CustomerDocument.objects.all()}
+    assert set(docs) == {"pan_card", "other"}
+    assert docs["other"].message.body_redacted == "[image]"
+    assert docs["pan_card"].message.direction == "in"
+
+    shown = [e["attachment"] for e in timeline(Role.ADMIN) if e.get("attachment")]
+    assert {a["kind"] for a in shown} == {"pan_card", "other"}
+    assert all(a["content_type"] == "image/png" and not a["deleted"] for a in shown)
+    assert not [e for e in timeline(Role.AUDITOR) if e.get("attachment")]  # no PII access: no files
+
+    client, _ = client_for(Role.ADMIN)
+    resp = client.get(f"/api/v1/customers/{customer().pk}/documents/{docs['other'].pk}")
+    assert (
+        resp.status_code == 200
+        and resp.content == PHOTO
+        and "customer-file.png" in resp["Content-Disposition"]
+    )
+
+
+def test_other_photos_are_not_kept_when_switched_off(chat, settings):
+    settings.KEEP_CUSTOMER_FILES = False
+    say("hi")
+    say(button="male")  # not asked: just moves the chat on
+    Conversation.objects.filter(customer=customer()).update(state=S.AWAITING_PAYMENT)
+    send_card()
+    assert not CustomerDocument.objects.filter(kind="other").exists()
