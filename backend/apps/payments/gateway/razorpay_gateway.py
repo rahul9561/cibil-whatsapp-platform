@@ -64,7 +64,7 @@ class RazorpayGateway(PaymentGateway):
     # -- links ---------------------------------------------------------------------------------------------
 
     def create_payment_link(
-        self, *, reference_id, amount_paise, currency, description, customer_phone, expires_at
+        self, *, reference_id, amount_paise, currency, description, customer_phone, expires_at, method=""
     ):
         data = {
             "amount": amount_paise,
@@ -79,6 +79,10 @@ class RazorpayGateway(PaymentGateway):
             "expire_by": int(expires_at.timestamp()),
             "notes": {"reference_id": reference_id},
         }
+        if method:  # Payment Links API: options.checkout.method, every method not set to false is shown
+            data["options"] = {
+                "checkout": {"method": {m: m == method for m in ("upi", "card", "netbanking", "wallet")}}
+            }
         try:
             entity = _call(self.client.payment_link.create, data, what="create link")
         except PermanentError as exc:

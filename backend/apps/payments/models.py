@@ -19,6 +19,14 @@ class PaymentLinkStatus(models.TextChoices):
 OPEN_LINK_STATUSES = frozenset({PaymentLinkStatus.PENDING, PaymentLinkStatus.ACTIVE})
 
 
+class PayMethod(models.TextChoices):
+    """What the customer chose on WhatsApp; the link's checkout shows only that (empty = every method)."""
+
+    UPI = "upi", "UPI"
+    CARD = "card", "Credit/Debit card"
+    NETBANKING = "netbanking", "Net banking"
+
+
 class PaymentLink(UUIDModel):
     report_request = models.ForeignKey(
         "reports.ReportRequest", on_delete=models.PROTECT, related_name="payment_links"
@@ -30,6 +38,7 @@ class PaymentLink(UUIDModel):
     short_url = models.URLField(blank=True)
     amount_paise = models.PositiveIntegerField()
     currency = models.CharField(max_length=3, default="INR")
+    method = models.CharField(max_length=12, choices=PayMethod.choices, blank=True)
     status = models.CharField(
         max_length=20, choices=PaymentLinkStatus.choices, default=PaymentLinkStatus.PENDING, db_index=True
     )

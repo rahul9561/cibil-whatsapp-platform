@@ -171,6 +171,8 @@ REPORT_PRICE_PAISE = env.int("REPORT_PRICE_PAISE", default=0)  # 0 = not configu
 # Take the fee first and only then ask the bureau for the report (providers without their own OTP).
 # false = the old order: report first, payment link after it.
 PAYMENT_BEFORE_REPORT = env.bool("PAYMENT_BEFORE_REPORT", default=True)
+# Before paying, the bot asks UPI / card / net banking and the link shows only that method.
+PAYMENT_METHOD_CHOICE = env.bool("PAYMENT_METHOD_CHOICE", default=True)
 REPORT_VALIDITY_DAYS = env.int("REPORT_VALIDITY_DAYS", default=7)
 REPORT_PDF_RETENTION_DAYS = env.int("REPORT_PDF_RETENTION_DAYS", default=30)
 OTP_MAX_ATTEMPTS = env.int("OTP_MAX_ATTEMPTS", default=3)

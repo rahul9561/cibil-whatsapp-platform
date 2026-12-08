@@ -72,7 +72,9 @@ class PaymentService:
 
     # -- links -------------------------------------------------------------------------------------
 
-    def get_or_create_link(self, report_request_id, *, created_by=None) -> PaymentLink:
+    def get_or_create_link(self, report_request_id, *, created_by=None, method=None) -> PaymentLink:
+        """The request's open link, or a new one. `method` (the customer's choice, "" = every method):
+        an open link for another method is cancelled and replaced. None reuses whatever link is open."""
         to_cancel = None
         with transaction.atomic():
             req = ReportRequest.objects.select_for_update().get(pk=report_request_id)
@@ -84,6 +86,10 @@ class PaymentService:
                 status__in=[PaymentLinkStatus.PENDING, PaymentLinkStatus.ACTIVE]
             ).first()
             now = timezone.now()
+            if link and method is not None and link.method != method:  # customer chose another method
+                link.status = PaymentLinkStatus.CANCELLED
+                link.save(update_fields=["status"])
+                to_cancel, link = link.razorpay_link_id, None
             if link and link.status == PaymentLinkStatus.ACTIVE:
                 if link.expires_at is None or link.expires_at - now > MIN_REMAINING_VALIDITY:
                     return link  # reuse the valid link
@@ -98,6 +104,7 @@ class PaymentService:
                     reference_id=f"{req.public_ref}-{attempt}",
                     amount_paise=req.price_paise,
                     currency=req.currency,
+                    method=method or "",
                     created_by=created_by,
                     expires_at=now + timedelta(hours=settings.PAYMENT_LINK_EXPIRY_HOURS),
                 )
@@ -116,6 +123,7 @@ class PaymentService:
                 description=f"Credit report {req.public_ref}",
                 customer_phone=req.customer.wa_id,
                 expires_at=link.expires_at,
+                method=link.method,
             )
         except PermanentError as exc:
             link.status = PaymentLinkStatus.FAILED
@@ -134,6 +142,7 @@ class PaymentService:
             changes={
                 "reference_id": link.reference_id,
                 "amount_paise": link.amount_paise,
+                "method": link.method or "any",
                 "created_by": str(link.created_by_id or "system"),
             },
         )

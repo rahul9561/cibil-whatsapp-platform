@@ -32,7 +32,7 @@ from apps.messaging.gateway.base import Button
 from apps.messaging.inbound import MEDIA_TYPES, take_body
 from apps.messaging.models import OTP_PLACEHOLDER, Direction, MessageLog, MessageStatus, MessageType
 from apps.messaging.services import MessagingService
-from apps.payments.models import PaymentLinkStatus
+from apps.payments.models import PaymentLinkStatus, PayMethod
 from apps.payments.services import PaymentService, format_rupees
 from apps.reports.models import (
     PAYABLE_STATUSES,
@@ -830,12 +830,20 @@ class Bot:
         self.effects.append(lambda pk=str(req.pk): fetch_report_task.delay(pk))
 
     def ask_payment(self, req: ReportRequest):
+        from apps.followups.services import FollowUpService
         from apps.payments.tasks import create_payment_link_task
 
         if self.reports.await_payment(req.pk) == ReportStatus.FAILED:  # misuse guard: nothing to pay
             self.go(S.REPORT_FAILED)
             return self.say(self.t.PAN_BLOCKED)
         self.go(S.AWAITING_PAYMENT)
+        if settings.PAYMENT_METHOD_CHOICE:
+            # The link comes once a method is chosen. The reminders start now: if no method is chosen,
+            # a reminder sends a link that shows every method.
+            self.effects.append(lambda r=req: FollowUpService().open_for(r))
+            return self.say(
+                self.t.PAY_CHOOSE_METHOD.format(amount=format_rupees(req.price_paise)), *self.pay_buttons()
+            )
         self.say(self.t.PAY_FIRST.format(amount=format_rupees(req.price_paise)))
         # Sends the link and schedules the reminders.
         self.effects.append(lambda pk=str(req.pk): create_payment_link_task.delay(pk))
@@ -904,19 +912,59 @@ class Bot:
             return self.resume(req) if req.is_open else self._after_request(choice, reply_id)
         self.say(self.t.STILL_FETCHING)
 
+    def pay_buttons(self):
+        return self.t.BTN_PAY_UPI, self.t.BTN_PAY_CARD, self.t.BTN_PAY_NETBANKING
+
     def on_awaiting_payment(self, choice, reply_id):
+        from apps.followups.services import FollowUpService
+
         req = self.request
         if req is None or not req.is_open:
             return self._after_request(choice, reply_id)
         if req.payment_links.filter(status=PaymentLinkStatus.PAID).exists():
             return self.say(self.t.PAYMENT_RECEIVED)
+        choosing = settings.PAYMENT_METHOD_CHOICE
+        method = pay_method(choice, reply_id) if choosing else None
+        has_link = req.payment_links.filter(status=PaymentLinkStatus.ACTIVE).exists()
+        if choosing and method is None and not has_link:  # no link yet: ask how they'd like to pay
+            return self.say(
+                self.t.PAY_CHOOSE_METHOD.format(amount=format_rupees(req.price_paise)), *self.pay_buttons()
+            )
         try:
-            link = PaymentService().get_or_create_link(req.pk)
+            link = PaymentService().get_or_create_link(req.pk, method=method)
         except (TransientError, PermanentError):
             return self.say(self.t.UNAVAILABLE)
+        FollowUpService().open_for(req)  # reminders (idempotent)
         pay_first = req.report_status == ReportStatus.AWAITING_PAYMENT
         text = self.t.PAY_FIRST_LINK if pay_first else self.t.PAYMENT_REMINDER
         self.say(text.format(ref=req.public_ref, amount=format_rupees(link.amount_paise), url=link.short_url))
+        if choosing and method is None:  # they wrote something else: offer the other ways to pay
+            self.say(self.t.PAY_OTHER_METHOD, *self.pay_buttons())
+
+
+# Typed answers to "How would you like to pay?" (buttons send pay_<method>).
+_PAY_WORDS = {
+    "1": PayMethod.UPI,
+    "upi": PayMethod.UPI,
+    "gpay": PayMethod.UPI,
+    "phonepe": PayMethod.UPI,
+    "paytm": PayMethod.UPI,
+    "2": PayMethod.CARD,
+    "card": PayMethod.CARD,
+    "creditcard": PayMethod.CARD,
+    "debitcard": PayMethod.CARD,
+    "3": PayMethod.NETBANKING,
+    "netbanking": PayMethod.NETBANKING,
+    "netbank": PayMethod.NETBANKING,
+    "internetbanking": PayMethod.NETBANKING,
+}
+
+
+def pay_method(choice: str | None, reply_id: str | None) -> str | None:
+    if reply_id and reply_id.startswith("pay_") and reply_id[4:] in PayMethod.values:
+        return reply_id[4:]
+    word = "".join(ch for ch in (choice or "").lower() if ch.isalnum())
+    return _PAY_WORDS.get(word)
 
 
 # -- entry point ------------------------------------------------------------------------------------------

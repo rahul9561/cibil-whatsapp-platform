@@ -67,8 +67,10 @@ class PaymentGateway(ABC):
         description: str,
         customer_phone: str,
         expires_at: datetime,
+        method: str = "",
     ) -> CreatedLink:
-        """Must be safe to retry with the same reference_id: return the existing link, never a second one."""
+        """Must be safe to retry with the same reference_id: return the existing link, never a second one.
+        `method` (upi, card, netbanking): show only that on the checkout page; empty shows every method."""
 
     @abstractmethod
     def fetch_payment_link(self, link_id: str) -> LinkState: ...

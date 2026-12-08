@@ -143,6 +143,14 @@ PAY_FIRST = (
     "Thank you! The report fee is {amount}. We're sending you the payment link now, and will generate your "
     "report as soon as you've paid."
 )
+PAY_CHOOSE_METHOD = (
+    "Thank you! The report fee is {amount}. How would you like to pay? Choose one and we'll send you the "
+    "payment link. We'll generate your report as soon as you've paid."
+)
+PAY_OTHER_METHOD = "Want to pay another way? Choose one below and we'll send a new link."
+BTN_PAY_UPI = ("pay_upi", "UPI")
+BTN_PAY_CARD = ("pay_card", "Credit/Debit card")
+BTN_PAY_NETBANKING = ("pay_netbanking", "Net banking")
 PAY_FIRST_LINK = (
     "Pay {amount} here to get your credit report ({ref}): {url}\n\n"
     "We'll generate the report and send the PDF here once your payment is received."

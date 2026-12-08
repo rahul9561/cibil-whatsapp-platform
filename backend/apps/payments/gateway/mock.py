@@ -58,7 +58,7 @@ class MockPaymentGateway(PaymentGateway):
     name = "mock"
 
     def create_payment_link(
-        self, *, reference_id, amount_paise, currency, description, customer_phone, expires_at
+        self, *, reference_id, amount_paise, currency, description, customer_phone, expires_at, method=""
     ):
         existing = cache.get(_ref_key(reference_id))
         if existing:  # idempotent on reference_id
@@ -69,6 +69,7 @@ class MockPaymentGateway(PaymentGateway):
             "reference_id": reference_id,
             "amount_paise": amount_paise,
             "currency": currency,
+            "method": method,
             "status": "created",
             "amount_paid_paise": 0,
             "payments": [],

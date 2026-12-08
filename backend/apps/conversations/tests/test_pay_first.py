@@ -32,6 +32,7 @@ def pay_first(settings):
     settings.CREDIT_PROVIDER = "mock_no_otp"
     settings.PREFILL_BY_MOBILE = False
     settings.PAYMENT_BEFORE_REPORT = True
+    settings.PAYMENT_METHOD_CHOICE = False  # link straight away; the method question: test_pay_method.py
 
 
 def pay(req=None):
