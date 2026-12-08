@@ -595,6 +595,11 @@ paths:
         schema:
           type: integer
       - in: query
+        name: phone
+        schema:
+          type: string
+        description: Customer's exact phone number
+      - in: query
         name: priority
         schema:
           type: array
@@ -750,6 +755,11 @@ paths:
         schema:
           type: integer
       - in: query
+        name: phone
+        schema:
+          type: string
+        description: Customer's exact phone number
+      - in: query
         name: priority
         schema:
           type: array
@@ -845,6 +855,11 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
+      - in: query
+        name: phone
+        schema:
+          type: string
+        description: Customer's exact phone number
       - in: query
         name: priority
         schema:
@@ -955,6 +970,11 @@ paths:
         schema:
           type: integer
       - in: query
+        name: phone
+        schema:
+          type: string
+        description: Customer's exact phone number
+      - in: query
         name: priority
         schema:
           type: array
@@ -1050,6 +1070,11 @@ paths:
         description: A page number within the paginated result set.
         schema:
           type: integer
+      - in: query
+        name: phone
+        schema:
+          type: string
+        description: Customer's exact phone number
       - in: query
         name: priority
         schema:

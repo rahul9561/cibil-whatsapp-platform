@@ -105,3 +105,17 @@ def test_resending_a_link_for_a_lead_says_why_not():
     r = client.post(f"/api/v1/report-requests/{lead.pk}/payment-links/resend")
     assert r.status_code == 409 and "hasn't finished their details" in r.json()["detail"]
     assert not lead.payment_links.exists()
+
+
+def test_search_by_the_customers_exact_number_finds_open_and_closed():
+    mine = make_request(generated=False, wa_id="919800011111")
+    other = make_request(generated=False, wa_id="919800022222")
+    fu = FollowUp.objects.get(report_request=mine)
+    fu.status, fu.closed_at, fu.close_reason = FollowUpStatus.CLOSED_LOST, timezone.now(), "No answer"
+    fu.save()
+    client, _ = client_for(Role.ADMIN)
+    for typed in ("98000 11111", "+91 98000-11111", "919800011111"):
+        refs = [r["report_ref"] for r in client.get("/api/v1/follow-ups", {"phone": typed}).json()["results"]]
+        assert refs == [mine.public_ref], typed
+    assert client.get("/api/v1/follow-ups", {"phone": "9800099999"}).json()["results"] == []
+    assert other.public_ref in [r["report_ref"] for r in client.get("/api/v1/follow-ups").json()["results"]]

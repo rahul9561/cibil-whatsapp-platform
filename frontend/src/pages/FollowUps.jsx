@@ -11,9 +11,11 @@ import {
   Phone,
   PhoneCall,
   PlayCircle,
+  Search,
   Send,
   StickyNote,
   UserRound,
+  X,
 } from "lucide-react";
 import { get, patch, post, del } from "../api/client";
 import { useAuth } from "../auth/AuthContext";
@@ -71,7 +73,10 @@ function Stage({ value }) {
 
 export function FollowUps() {
   const navigate = useNavigate();
-  const list = useList("follow-ups", { open: "true" });
+  // The number is kept out of the URL (personal data). A search looks at open and closed follow-ups.
+  const [phone, setPhone] = useState("");
+  const [search, setSearch] = useState({});
+  const list = useList("follow-ups", { open: "true" }, search);
   const { filters, setFilter, setFilters } = list;
 
   const columns = [
@@ -131,6 +136,46 @@ export function FollowUps() {
         asks you to call back.
       </Hint>
       <Card flush>
+        <form
+          className="flex flex-wrap items-end gap-3 border-b border-slate-100 bg-slate-50/60 px-4 pt-4 sm:px-5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setSearch(phone.trim() ? { phone: phone.trim(), open: "", status: "" } : {});
+            list.setPage(1);
+          }}
+        >
+          <Field label="Customer number" className="w-full sm:w-64">
+            <Input
+              icon={Phone}
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+              inputMode="tel"
+            />
+          </Field>
+          <div className="flex gap-2">
+            <Button type="submit" icon={Search}>
+              Search
+            </Button>
+            {search.phone && (
+              <Button
+                variant="secondary"
+                icon={X}
+                onClick={() => {
+                  setPhone("");
+                  setSearch({});
+                }}
+              >
+                Clear
+              </Button>
+            )}
+          </div>
+          {search.phone && (
+            <p className="w-full text-xs text-slate-500">
+              Showing open and closed follow-ups for this exact number (Show and Status are ignored).
+            </p>
+          )}
+        </form>
         <Filters>
           <Field label="Show">
             <Select
@@ -204,7 +249,11 @@ export function FollowUps() {
           columns={columns}
           rows={list.rows}
           onRowClick={(r) => navigate(`/follow-ups/${r.id}`)}
-          empty="No follow-ups match these filters. Nice — nothing is waiting here."
+          empty={
+            search.phone
+              ? "No follow-up for that exact number. Check the digits and try again."
+              : "No follow-ups match these filters. Nice — nothing is waiting here."
+          }
           emptyArt="done"
         />
         <Pagination page={list.page} count={list.count} onPage={list.setPage} />

@@ -332,3 +332,22 @@ describe("customers", () => {
     );
   });
 });
+
+describe("follow-up search by number", () => {
+  it("sends the number to the API, never puts it in the URL, and looks at closed ones too", async () => {
+    const api = mockApi({ "GET auth/me": session(), "GET follow-ups": page([]) });
+    renderApp("/follow-ups");
+    const user = userEvent.setup();
+    const lastQuery = () => {
+      const { url } = api.calls.filter((c) => c.path === "follow-ups").at(-1);
+      return Object.fromEntries(new URL(url, "http://x").searchParams);
+    };
+    await user.type(await screen.findByLabelText("Customer number"), "98765 43210");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await waitFor(() => expect(lastQuery()).toEqual({ page: "1", phone: "98765 43210" }));
+    expect(window.location.search).not.toContain("98765");
+    expect(await screen.findByText(/No follow-up for that exact number/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Clear" }));
+    await waitFor(() => expect(lastQuery()).toEqual({ page: "1", open: "true" }));
+  });
+});

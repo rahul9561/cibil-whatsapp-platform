@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from apps.accounts.models import Role
 from apps.audit import service as audit
 from apps.core.api import CapabilityMixin, Conflict, agent_scope
+from apps.customers.models import Customer
 from apps.customers.pii import CustomerPhoneField, PiiAuditMixin
 from apps.payments.models import PaymentLink
 
@@ -130,6 +131,8 @@ class FollowUpFilter(django_filters.FilterSet):
     assignee = django_filters.CharFilter(method="filter_assignee", label='User id, "me" or "unassigned"')
     overdue = django_filters.BooleanFilter(method="filter_overdue")
     priority = django_filters.MultipleChoiceFilter(choices=Priority.choices)
+    # Numbers are stored encrypted: the search matches the exact number through its blind index.
+    phone = django_filters.CharFilter(method="filter_phone", label="Customer's exact phone number")
     stage = django_filters.ChoiceFilter(
         choices=[("lead", "Lead (no payment link yet)"), ("payment", "Payment link sent")],
         method="filter_stage",
@@ -149,6 +152,9 @@ class FollowUpFilter(django_filters.FilterSet):
         if value == "unassigned":
             return qs.filter(assigned_to__isnull=True)
         return qs.filter(assigned_to_id=value)
+
+    def filter_phone(self, qs, name, value):
+        return qs.filter(report_request__customer__in=Customer.objects.by_wa_id(value))
 
     def filter_stage(self, qs, name, value):
         return qs.filter(has_payment_link=value == "payment")
