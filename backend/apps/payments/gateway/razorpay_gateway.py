@@ -99,23 +99,11 @@ class RazorpayGateway(PaymentGateway):
 
     def fetch_payment_link(self, link_id):
         entity = _call(self.client.payment_link.fetch, link_id, what="fetch link")
-        payments = []
-        for p in entity.get("payments") or []:
-            payment_id = p.get("payment_id") or p.get("id")
-            if not payment_id:
-                continue
-            full = _call(self.client.payment.fetch, payment_id, what="fetch payment")  # authoritative
-            payments.append(
-                GatewayPayment(
-                    payment_id=full["id"],
-                    amount_paise=int(full["amount"]),
-                    currency=full["currency"],
-                    status=full["status"],
-                    method=full.get("method") or "",
-                    order_id=full.get("order_id") or "",
-                    fee_paise=int(full.get("fee") or 0),
-                )
-            )
+        payments = [
+            self._payment(p.get("payment_id") or p.get("id"))
+            for p in entity.get("payments") or []
+            if p.get("payment_id") or p.get("id")
+        ]
         return LinkState(
             link_id=entity["id"],
             reference_id=entity.get("reference_id") or "",
@@ -126,7 +114,65 @@ class RazorpayGateway(PaymentGateway):
             payments=payments,
         )
 
+    def _payment(self, payment_id: str) -> GatewayPayment:
+        full = _call(self.client.payment.fetch, payment_id, what="fetch payment")  # authoritative
+        return GatewayPayment(
+            payment_id=full["id"],
+            amount_paise=int(full["amount"]),
+            currency=full["currency"],
+            status=full["status"],
+            method=full.get("method") or "",
+            order_id=full.get("order_id") or "",
+            fee_paise=int(full.get("fee") or 0),
+        )
+
+    # -- orders (Orders API + Standard Checkout on our own page) --------------------------------------------
+
+    @property
+    def checkout_key_id(self) -> str:
+        return settings.RAZORPAY_KEY_ID
+
+    def create_order(self, *, receipt, amount_paise, currency):
+        data = {
+            "amount": amount_paise,
+            "currency": currency,
+            "receipt": receipt,  # unique, max 40 chars: our reference_id
+            "notes": {"reference_id": receipt},
+        }
+        try:
+            entity = _call(self.client.order.create, data, what="create order")
+        except PermanentError as exc:
+            # A retry after a lost response: Razorpay refuses the duplicate receipt; use the order it made.
+            existing = self._find_order(receipt) if "duplicate" in str(exc).lower() else None
+            if existing is None:
+                raise
+            entity = existing
+        return entity["id"]
+
+    def _find_order(self, receipt: str) -> dict | None:
+        result = _call(self.client.order.all, {"receipt": receipt}, what="find order")
+        return next((i for i in result.get("items") or [] if i.get("receipt") == receipt), None)
+
+    def fetch_order(self, order_id):
+        entity = _call(self.client.order.fetch, order_id, what="fetch order")
+        listed = _call(self.client.order.payments, order_id, what="fetch order payments")
+        payments = [self._payment(p["id"]) for p in listed.get("items") or [] if p.get("id")]
+        return LinkState(
+            link_id=entity["id"],
+            reference_id=entity.get("receipt") or "",
+            status="paid" if entity.get("status") == "paid" else "created",
+            amount_paise=int(entity["amount"]),
+            amount_paid_paise=int(entity.get("amount_paid") or 0),
+            currency=entity["currency"],
+            payments=payments,
+        )
+
+    def verify_payment_signature(self, order_id, payment_id, signature):
+        return checkout_signature_ok(order_id, payment_id, signature, settings.RAZORPAY_KEY_SECRET)
+
     def cancel_payment_link(self, link_id):
+        if link_id.startswith("order_"):
+            return  # an order can't be cancelled; our page refuses links that are no longer active
         try:
             _call(self.client.payment_link.cancel, link_id, what="cancel link")
         except PermanentError:
@@ -155,6 +201,13 @@ class RazorpayGateway(PaymentGateway):
 
     def verify_webhook_signature(self, body: bytes, signature: str) -> bool:
         return verify_signature(body, signature, settings.RAZORPAY_WEBHOOK_SECRET)
+
+
+def checkout_signature_ok(order_id: str, payment_id: str, signature: str, secret: str) -> bool:
+    if not (secret and order_id and payment_id and signature):
+        return False
+    expected = hmac.new(secret.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
 
 
 def verify_signature(body: bytes, signature: str, secret: str) -> bool:

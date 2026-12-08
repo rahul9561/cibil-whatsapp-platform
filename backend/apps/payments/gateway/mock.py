@@ -17,6 +17,17 @@ from .base import (
 )
 
 MOCK_WEBHOOK_SECRET = "mock-webhook-secret"  # noqa: S105 (test-only value)
+MOCK_KEY_SECRET = "mock-key-secret"  # noqa: S105 (test-only value)
+
+
+def checkout_signature(order_id: str, payment_id: str) -> str:
+    """What Razorpay's checkout hands the page after a mock payment."""
+    import hashlib
+    import hmac
+
+    return hmac.new(MOCK_KEY_SECRET.encode(), f"{order_id}|{payment_id}".encode(), hashlib.sha256).hexdigest()
+
+
 _TTL = 60 * 60 * 24 * 7
 
 
@@ -93,7 +104,41 @@ class MockPaymentGateway(PaymentGateway):
             payments=[GatewayPayment(**p) for p in state["payments"]],
         )
 
+    # Orders share the link state in the cache, so simulate_payment() pays them too.
+    checkout_key_id = "rzp_test_mock"
+
+    def create_order(self, *, receipt, amount_paise, currency):
+        existing = cache.get(_ref_key(receipt))
+        if existing:
+            return existing
+        order_id = "order_mock_" + secrets.token_hex(7)
+        state = {
+            "reference_id": receipt,
+            "amount_paise": amount_paise,
+            "currency": currency,
+            "status": "created",
+            "amount_paid_paise": 0,
+            "payments": [],
+            "short_url": "",
+        }
+        cache.set(_link_key(order_id), state, timeout=_TTL)
+        cache.set(_ref_key(receipt), order_id, timeout=_TTL)
+        return order_id
+
+    def fetch_order(self, order_id):
+        state = self.fetch_payment_link(order_id)
+        if state.status == "paid":
+            return state
+        return LinkState(**{**state.__dict__, "status": "created"})
+
+    def verify_payment_signature(self, order_id, payment_id, signature):
+        import hmac
+
+        return hmac.compare_digest(checkout_signature(order_id, payment_id), signature or "")
+
     def cancel_payment_link(self, link_id):
+        if link_id.startswith("order_"):
+            return
         state = cache.get(_link_key(link_id))
         if state and state["status"] == "created":
             state["status"] = "cancelled"

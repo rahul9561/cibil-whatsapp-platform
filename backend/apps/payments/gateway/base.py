@@ -75,6 +75,25 @@ class PaymentGateway(ABC):
     @abstractmethod
     def fetch_payment_link(self, link_id: str) -> LinkState: ...
 
+    # -- orders (our own payment page with Standard Checkout) --------------------------------------------
+
+    def create_order(self, *, receipt: str, amount_paise: int, currency: str) -> str:
+        """Create an order and return its id. Safe to retry with the same receipt."""
+        raise NotImplementedError
+
+    def fetch_order(self, order_id: str) -> LinkState:
+        """The order as a LinkState: status "paid" once paid, otherwise "created"."""
+        raise NotImplementedError
+
+    def verify_payment_signature(self, order_id: str, payment_id: str, signature: str) -> bool:
+        """Checkout's razorpay_signature: hex HMAC-SHA256 of "<order_id>|<payment_id>" with the key secret."""
+        raise NotImplementedError
+
+    @property
+    def checkout_key_id(self) -> str:
+        """Public key id for checkout.js."""
+        raise NotImplementedError
+
     @abstractmethod
     def cancel_payment_link(self, link_id: str) -> None: ...
 

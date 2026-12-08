@@ -8,6 +8,7 @@ Rules:
 - Everything is idempotent: confirming twice, or re-running after a crash, changes nothing.
 """
 
+import secrets
 import uuid
 from datetime import timedelta
 
@@ -26,6 +27,7 @@ from apps.reports.models import PAYABLE_STATUSES, ReportRequest, ReportStatus
 from .gateway import get_payment_gateway
 from .models import (
     MANUAL_PREFIX,
+    LinkKind,
     ManualMethod,
     Payment,
     PaymentLink,
@@ -57,6 +59,15 @@ class PaymentMismatch(PermanentError):
 
 def format_rupees(paise: int) -> str:
     return f"₹{paise // 100}" if paise % 100 == 0 else f"₹{paise / 100:.2f}"
+
+
+def page_enabled() -> bool:
+    """Our own payment page needs its public address; without it, Razorpay Payment Links are used."""
+    return bool(settings.PAYMENT_PAGE and settings.PUBLIC_BASE_URL)
+
+
+def page_url(token: str) -> str:
+    return f"{settings.PUBLIC_BASE_URL.rstrip('/')}/api/pay/{token}"
 
 
 class PaymentService:
@@ -98,7 +109,10 @@ class PaymentService:
                 to_cancel, link = link.razorpay_link_id, None
             if link is None:
                 attempt = (req.payment_links.aggregate(m=Max("attempt"))["m"] or 0) + 1
+                page = page_enabled()
                 link = PaymentLink.objects.create(
+                    kind=LinkKind.PAGE if page else LinkKind.LINK,
+                    page_token=secrets.token_urlsafe(24) if page else None,
                     report_request=req,
                     attempt=attempt,
                     reference_id=f"{req.public_ref}-{attempt}",
@@ -112,9 +126,46 @@ class PaymentService:
             self.gw.cancel_payment_link(to_cancel)
         return self._create_at_gateway(link)
 
+    def _create_order(self, link: PaymentLink) -> PaymentLink:
+        """Our payment page: a Razorpay order, paid through Standard Checkout on /api/pay/<token>."""
+        try:
+            order_id = self.gw.create_order(
+                receipt=link.reference_id, amount_paise=link.amount_paise, currency=link.currency
+            )
+        except PermanentError as exc:
+            link.status = PaymentLinkStatus.FAILED
+            link.save(update_fields=["status"])
+            audit.record(
+                "payment_link.failed", actor_type=ActorType.SYSTEM, obj=link, changes={"code": exc.code}
+            )
+            raise
+        link.razorpay_link_id, link.short_url = order_id, page_url(link.page_token)
+        link.status = PaymentLinkStatus.ACTIVE
+        link.save(update_fields=["razorpay_link_id", "short_url", "status"])
+        audit.record(
+            "payment_link.created",
+            actor_type=ActorType.SYSTEM,
+            obj=link,
+            changes={
+                "reference_id": link.reference_id,
+                "amount_paise": link.amount_paise,
+                "method": link.method or "any",
+                "kind": link.kind,
+                "created_by": str(link.created_by_id or "system"),
+            },
+        )
+        return link
+
+    def gateway_state(self, link: PaymentLink):
+        if link.kind == LinkKind.PAGE:
+            return self.gw.fetch_order(link.razorpay_link_id)
+        return self.gw.fetch_payment_link(link.razorpay_link_id)
+
     def _create_at_gateway(self, link: PaymentLink) -> PaymentLink:
         """PENDING -> ACTIVE. Safe to retry: the gateway call is idempotent on reference_id."""
         req = link.report_request
+        if link.kind == LinkKind.PAGE:
+            return self._create_order(link)
         try:
             created = self.gw.create_payment_link(
                 reference_id=link.reference_id,
@@ -180,7 +231,7 @@ class PaymentService:
         if link.status == PaymentLinkStatus.PAID:
             return link
         try:
-            state = self.gw.fetch_payment_link(razorpay_link_id)
+            state = self.gateway_state(link)
         except PermanentError as exc:
             raise LinkLookupFailed(exc) from exc
         if state.status == "paid":
@@ -188,6 +239,8 @@ class PaymentService:
         final = {"expired": PaymentLinkStatus.EXPIRED, "cancelled": PaymentLinkStatus.CANCELLED}.get(
             state.status
         )
+        if link.kind == LinkKind.PAGE and link.expires_at and link.expires_at < timezone.now():
+            final = final or PaymentLinkStatus.EXPIRED  # orders don't expire; our page stops taking payments
         if final and link.status != final:
             with transaction.atomic():
                 link = PaymentLink.objects.select_for_update().get(pk=link.pk)
@@ -210,7 +263,7 @@ class PaymentService:
         link = PaymentLink.objects.select_related("report_request").get(razorpay_link_id=razorpay_link_id)
         if link.status == PaymentLinkStatus.PAID:
             return link
-        state = self.gw.fetch_payment_link(razorpay_link_id)  # authoritative, outside any DB lock
+        state = self.gateway_state(link)  # authoritative, outside any DB lock
         if state.status != "paid":
             return link  # nothing to do yet (e.g. partially_paid, created)
 

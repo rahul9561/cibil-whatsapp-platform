@@ -154,6 +154,14 @@ CRIF_REPORT_PRICE_PAISE = env.int("CRIF_REPORT_PRICE_PAISE", default=0)
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
 RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
+# Our own payment page (Razorpay Standard Checkout with an Order) instead of a Razorpay Payment Link: the
+# customer's WhatsApp number is filled in and locked there. Payment Link pages never fill it in.
+PAYMENT_PAGE = env.bool("PAYMENT_PAGE", default=True)
+# Where the page is served (https://<domain>); defaults to the first https CSRF trusted origin.
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="") or next(
+    (o for o in CSRF_TRUSTED_ORIGINS if o.startswith("https://")), ""
+)
+PAYMENT_PAGE_NAME = env("PAYMENT_PAGE_NAME", default="Credit Report")  # shown on the checkout
 # WhatsApp Business Cloud API (Phase 7). Verify the Graph version against Meta's docs before go-live.
 WHATSAPP_GRAPH_VERSION = env("WHATSAPP_GRAPH_VERSION", default="v21.0")
 WHATSAPP_PHONE_NUMBER_ID = env("WHATSAPP_PHONE_NUMBER_ID", default="")

@@ -27,6 +27,11 @@ class PayMethod(models.TextChoices):
     NETBANKING = "netbanking", "Net banking"
 
 
+class LinkKind(models.TextChoices):
+    LINK = "link", "Razorpay Payment Link"
+    PAGE = "page", "Our payment page (Razorpay Order)"  # razorpay_link_id then holds the order id
+
+
 class PaymentLink(UUIDModel):
     report_request = models.ForeignKey(
         "reports.ReportRequest", on_delete=models.PROTECT, related_name="payment_links"
@@ -39,6 +44,9 @@ class PaymentLink(UUIDModel):
     amount_paise = models.PositiveIntegerField()
     currency = models.CharField(max_length=3, default="INR")
     method = models.CharField(max_length=12, choices=PayMethod.choices, blank=True)
+    kind = models.CharField(max_length=8, choices=LinkKind.choices, default=LinkKind.LINK)
+    # Secret part of the page address /api/pay/<token> (kind=page): only sent to the customer on WhatsApp.
+    page_token = models.CharField(max_length=64, unique=True, null=True, blank=True)
     status = models.CharField(
         max_length=20, choices=PaymentLinkStatus.choices, default=PaymentLinkStatus.PENDING, db_index=True
     )

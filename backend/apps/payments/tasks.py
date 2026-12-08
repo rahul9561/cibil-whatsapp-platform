@@ -125,7 +125,15 @@ def _handle_event(event: WebhookEvent) -> str:
             return WebhookProcessingStatus.IGNORED
         RefundService().apply_gateway_status(refund.pk, entity.get("id", ""), entity.get("status", ""))
         return WebhookProcessingStatus.PROCESSED
-    # payment.* events are covered by the payment_link.* events and by reconciliation.
+    if etype in {"order.paid", "payment.captured"}:
+        # Our payment page (orders). Payments made through a Payment Link carry Razorpay's own order id,
+        # which matches none of ours: those are handled by the payment_link.* events above.
+        order_id = (data.get("order") or {}).get("id") or (data.get("payment") or {}).get("order_id")
+        if not order_id or not PaymentLink.objects.filter(razorpay_link_id=order_id).exists():
+            return WebhookProcessingStatus.IGNORED
+        after_paid(PaymentService().sync_link(order_id))
+        return WebhookProcessingStatus.PROCESSED
+    # Other payment.* events are covered by the events above and by reconciliation.
     return WebhookProcessingStatus.IGNORED
 
 
