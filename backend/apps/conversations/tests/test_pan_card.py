@@ -368,3 +368,30 @@ def test_other_photos_are_not_kept_when_switched_off(chat, settings):
     Conversation.objects.filter(customer=customer()).update(state=S.AWAITING_PAYMENT)
     send_card()
     assert not CustomerDocument.objects.filter(kind="other").exists()
+
+
+# --- date of birth from the number lookup ----------------------------------------------------------------
+
+
+def test_prefill_date_of_birth_is_confirmed_not_asked(chat, settings):
+    settings.PREFILL_BY_MOBILE = True
+    settings.PREFILL_MAX_PER_DAY = 10
+    say("hi")
+    shown = texts(say(button="agree"))
+    assert "linked to your number" in shown and "Date of birth: 15-01-****" in shown
+    say(button="confirm")
+    assert state() not in {S.ASK_DOB, S.ASK_EXTRA}  # nothing asked by hand
+    c = customer()
+    assert c.dob == "1990-01-15" and c.pan.startswith("PFILL")
+
+
+def test_prefill_date_of_birth_is_not_kept_when_not_needed(chat, settings, monkeypatch):
+    settings.PREFILL_BY_MOBILE = True
+    settings.PREFILL_MAX_PER_DAY = 10
+    monkeypatch.setattr(
+        MockDirectCreditReportProvider, "required_fields", frozenset({"full_name", "pan", "gender"})
+    )
+    say("hi")
+    assert "Date of birth" not in texts(say(button="agree"))
+    say(button="confirm")
+    assert customer().dob == ""

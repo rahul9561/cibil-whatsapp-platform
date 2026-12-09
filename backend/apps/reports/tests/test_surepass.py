@@ -295,7 +295,7 @@ PREFILL_SAMPLE = {
 }
 
 
-def test_prefill_request_and_only_name_pan_gender_are_kept(settings):
+def test_prefill_request_and_only_name_pan_gender_dob_are_kept(settings):
     settings.SUREPASS_KYC_BASE_URL = "https://kyc-api.surepass.app"
     s = fake_session(post=FakeResponse(body=PREFILL_SAMPLE))
     found = SurepassCreditReportProvider(session=s).prefill_by_mobile("919660123456", consent_ref="c-p1")
@@ -304,10 +304,11 @@ def test_prefill_request_and_only_name_pan_gender_are_kept(settings):
     assert kwargs["json"] == {"mobile": "9660123456"}
     assert kwargs["headers"]["Authorization"] == "Bearer test-token"
     assert (found.full_name, found.pan, found.gender) == ("RAJENDRA SINGH", "CMGPA1234J", "M")
+    assert found.dob == date(1968, 10, 20)
     assert found.ref == "prefill_report_v2_FpyRXBhdoauvQNwrQzke"
-    # Nothing else from the response survives: no addresses, e-mail, voter id, dob.
-    kept = json.dumps(found.__dict__)
-    for leaked in ("MAHWA", "GMAIL", "RJ1008", "1968-10-20", "RAJASTHAN"):
+    # Nothing else from the response survives: no addresses, e-mail, voter id.
+    kept = json.dumps({k: str(v) for k, v in found.__dict__.items()})
+    for leaked in ("MAHWA", "GMAIL", "RJ1008", "RAJASTHAN"):
         assert leaked not in kept
     assert "RAJENDRA" not in repr(found)
 

@@ -280,7 +280,7 @@ def test_selected_with_credit_provider_idspay(settings):
 
 
 @pytest.mark.django_db
-def test_prefill_fills_name_pan_gender_bot_asks_dob_and_idspay_makes_the_report(settings, monkeypatch):
+def test_prefill_fills_name_pan_gender_dob_and_idspay_makes_the_report(settings, monkeypatch):
     settings.CREDIT_PROVIDER = "idspay"
     settings.CRIF_PROVIDER = ""
     settings.PREFILL_PROVIDER = "surepass"
@@ -296,12 +296,9 @@ def test_prefill_fills_name_pan_gender_bot_asks_dob_and_idspay_makes_the_report(
         return " || ".join(r.get("body", "") for r in replies)
 
     say("Hi")
-    assert "Is this you?" in say(button="agree")  # Surepass prefill: name, PAN, gender
-    assert "date of birth" in say(button="confirm")
-    text = say("31-01-1990")
-    if "Is this correct?" in text:  # some flows confirm the full details once more
-        text = say(button="confirm")
-    assert "fetching your credit report" in text
+    shown = say(button="agree")  # Surepass prefill: name, PAN, gender and date of birth
+    assert "Is this you?" in shown and "Date of birth: 01-01-****" in shown
+    assert "fetching your credit report" in say(button="confirm")  # nothing typed by hand
     calls = [kw["json"] for url, kw in session.posts if url.endswith("/transunion-Score-Hybrid")]
     assert len(calls) == 1
     sent = calls[0]
@@ -310,7 +307,7 @@ def test_prefill_fills_name_pan_gender_bot_asks_dob_and_idspay_makes_the_report(
         "DESAI",
         "ABCPD1234E",
         "Female",
-        "1990-01-31",
+        "1980-01-01",
     )
     assert sent["phone_number"] == "9800077701"
     req = ReportRequest.objects.get()

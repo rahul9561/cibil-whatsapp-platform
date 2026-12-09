@@ -134,7 +134,9 @@ class MockDirectCreditReportProvider(MockCreditReportProvider):
 
     def prefill_by_mobile(self, mobile: str, consent_ref: str):
         """By the number's last digit: 9 -> no record, 8 -> provider down, otherwise RAHUL SHARMA,
-        PAN "PFILL" + last 4 digits + "P", male."""
+        PAN "PFILL" + last 4 digits + "P", male, born 15-01-1990."""
+        from datetime import date
+
         from .base import Prefill
 
         digits = "".join(ch for ch in mobile if ch.isdigit())
@@ -144,7 +146,13 @@ class MockDirectCreditReportProvider(MockCreditReportProvider):
             return None
         if digits.endswith("8"):
             raise TransientError("prefill timeout", code="provider_timeout")
-        return Prefill(full_name="RAHUL SHARMA", pan=f"PFILL{digits[-4:]}P", gender="M", ref="prefill_mock")
+        return Prefill(
+            full_name="RAHUL SHARMA",
+            pan=f"PFILL{digits[-4:]}P",
+            gender="M",
+            dob=date(1990, 1, 15),
+            ref="prefill_mock",
+        )
 
     def fetch_report_without_otp(self, applicant: Applicant, consent_ref: str) -> ReportResult:
         if applicant.pan == "REJEC0000R":

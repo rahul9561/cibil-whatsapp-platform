@@ -81,7 +81,8 @@ def two_providers(settings, monkeypatch):
 def test_surepass_sample_shape_is_read_and_everything_else_discarded(two_providers):
     found = get_prefill_provider().prefill_by_mobile("919800066601", "consent-1")
     assert (found.full_name, found.pan, found.gender) == ("ANITA DESAI", "ABCPD1234E", "F")
-    assert repr(found) == "Prefill(<redacted>)"  # address, e-mail, voter ID, DOB are never kept
+    assert found.dob.isoformat() == "1980-01-01"
+    assert repr(found) == "Prefill(<redacted>)"  # address, e-mail, voter ID are never kept
     url, body, headers = two_providers.calls[0]
     assert url == "https://kyc-api.surepass.app/api/v1/prefill/prefill-by-mobile"
     assert body == {"mobile": "9800066601"} and headers["Authorization"] == "Bearer aaa.bbb.ccc"

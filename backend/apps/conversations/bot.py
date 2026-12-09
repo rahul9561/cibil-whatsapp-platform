@@ -551,9 +551,10 @@ class Bot:
             f"{self.t.LABEL_NAME}: {name}",
             f"{self.t.LABEL_PAN}: {pan if check else mask_pan_digits(pan)}",
         ]
-        if "dob" in self.needed and c.dob and not pending:
-            year = c.dob[:4] if check else "****"
-            lines.append(f"{self.t.LABEL_DOB}: {c.dob[8:10]}-{c.dob[5:7]}-{year}")
+        dob = (pending.get("dob") or "") if pending else c.dob
+        if "dob" in self.needed and dob:
+            year = dob[:4] if check else "****"
+            lines.append(f"{self.t.LABEL_DOB}: {dob[8:10]}-{dob[5:7]}-{year}")
         if "gender" in self.needed and gender:
             label = {Gender.MALE: self.t.BTN_MALE[1], Gender.FEMALE: self.t.BTN_FEMALE[1]}.get(gender, gender)
             lines.append(f"{self.t.LABEL_GENDER}: {label}")
@@ -590,8 +591,14 @@ class Bot:
             return self.offer_alt_mobile(
                 self.t.OWN_NUMBER_NOT_FOUND.format(mobile=self.customer.masked_phone)
             )
-        save_pending(self.customer, {"full_name": found.full_name, "pan": found.pan, "gender": found.gender})
+        save_pending(self.customer, self.pending_from(found))
         self.show_pending(load_pending(self.customer))
+
+    def pending_from(self, found) -> dict:
+        """What a lookup found, kept until the customer confirms it. The date of birth only when the
+        report provider needs one (otherwise it isn't kept at all)."""
+        dob = found.dob.isoformat() if found.dob and "dob" in self.needed else ""
+        return {"full_name": found.full_name, "pan": found.pan, "gender": found.gender, "dob": dob}
 
     def show_pending(self, pending: dict):
         missing = [f for f in ("full_name", "pan", "gender") if f in self.needed and not pending.get(f)]
@@ -648,7 +655,7 @@ class Bot:
         by_pan = settings.ALT_MOBILE_VERIFY == "pan"
         if found is None or (by_pan and not found.pan):  # no PAN: nothing to prove ownership with
             return self.offer_alt_mobile(self.t.ALT_NOT_FOUND.format(mobile=masked))
-        pending = {"full_name": found.full_name, "pan": found.pan, "gender": found.gender}
+        pending = self.pending_from(found)
         save_pending(self.customer, {**pending, "mobile": mobile, "verified": False})
         self.verify_alternate(load_pending(self.customer))
 
@@ -737,7 +744,8 @@ class Bot:
         if pending.get("pan"):
             c.set_pan(pending["pan"])
         c.gender = pending.get("gender") or c.gender
-        c.save(update_fields=["full_name", "pan", "pan_hash", "gender", "updated_at"])
+        c.dob = pending.get("dob") or c.dob
+        c.save(update_fields=["full_name", "pan", "pan_hash", "gender", "dob", "updated_at"])
         if pending.get("mobile") and pending.get("verified"):
             self.reports.use_alternate_mobile(
                 self.request.pk, pending["mobile"], verified_by=pending.get("verified_by", "pan_match")

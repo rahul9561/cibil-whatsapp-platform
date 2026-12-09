@@ -75,8 +75,8 @@ class SurepassCreditReportProvider(CreditReportProvider):
     # -- prefill by mobile ----------------------------------------------------------------------------------
 
     def prefill_by_mobile(self, mobile: str, consent_ref: str) -> Prefill | None:
-        """Look up name/PAN/gender for the customer's own number. Everything else in the response
-        (addresses, e-mail, other IDs, phone history) is discarded here and never stored or logged."""
+        """Look up name/PAN/gender/date of birth for the customer's own number. Everything else in the
+        response (addresses, e-mail, other IDs, phone history) is discarded here, never stored or logged."""
         if not consent_ref:
             raise PermanentError("consent is required before a bureau lookup", code="consent_missing")
         digits = re.sub(r"\D", "", mobile or "")
@@ -123,7 +123,10 @@ class SurepassCreditReportProvider(CreditReportProvider):
         pan = pans.pop() if len(pans) == 1 else ""  # none or several PANs: the customer types it
         if not name and not pan:
             return None
-        return Prefill(full_name=name, pan=pan, gender=gender, ref=str(data.get("client_id") or ""))
+        from apps.conversations.validators import clean_dob  # same checks as a typed date (age 18-100)
+
+        dob = clean_dob(str(personal.get("dob") or ""))
+        return Prefill(full_name=name, pan=pan, gender=gender, dob=dob, ref=str(data.get("client_id") or ""))
 
     # -- OTP: not offered by this endpoint -----------------------------------------------------------------
 

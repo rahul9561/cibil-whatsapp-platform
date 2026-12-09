@@ -51,6 +51,8 @@ class Prefill:
     full_name: str = ""
     pan: str = ""
     gender: str = ""  # "M" / "F" / "" (unknown)
+    # As the bureau has it; the bot keeps it only when the report provider needs a date of birth.
+    dob: date | None = None
     ref: str = ""  # provider reference (e.g. Surepass client_id), not personal data
 
     def __repr__(self) -> str:
